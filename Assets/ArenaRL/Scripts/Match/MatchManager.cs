@@ -4,22 +4,26 @@ using UnityEngine;
 
 namespace ArenaRL
 {
-    public enum BrainType { Player, Random, FSM, BT, BTWR }
+    public enum BrainType { Player, Random, FSM, BT, BTWR, RLSelfPlay, RL50 }
 
     /// Runs matches: spawns, steps both fighters in a fixed order, detects the result, logs, restarts.
-    /// Headless use (later): -brainA FSM -brainB BTWR -matches 400 -seed 0 -runId eval_fsm_btwr -timeScale 20
+    /// Two ways in:
+    ///   headless / command line: -brainA FSM -brainB BTWR -matches 400 -seed 0 -runId eval_fsm_btwr -timeScale 20 (no menu)
+    ///   interactive: the MainMenu calls BeginSet(setup); a set of 1/3/5 matches (or endless) then returns to the menu.
     public class MatchManager : MonoBehaviour
     {
         public ArenaConfig config;
         public Fighter fighterA, fighterB;
         public MatchLogger logger;
 
-        [Header("Who plays")]
+        [Header("Who plays (used when the menu is off)")]
         public BrainType brainA = BrainType.Player;
         public BrainType brainB = BrainType.BTWR;
         public BtWrWeights btwrWeights = new BtWrWeights();
 
         [Header("Run")]
+        [Tooltip("Show the menu when playing interactively. Off = start at once with brainA/brainB (quick Editor tests).")]
+        public bool useMenu = true;
         public string runId = "manual";
         public int seed = 0;
         [Tooltip("0 = keep playing forever. Matches come in pairs: 2k and 2k+1 share a spawn with sides swapped.")]
@@ -36,40 +40,101 @@ namespace ArenaRL
         public int Step { get; private set; }
         public int MaxSteps => config.Steps(config.matchSeconds);
         public bool Running { get; private set; }
+        public bool InMenu { get; private set; }
+        public bool SetOver { get; private set; }
+        public int WinsA { get; private set; }
+        public int WinsB { get; private set; }
+        public int Draws { get; private set; }
+        public GameSetup Setup { get; private set; }
         public string LastResult { get; private set; } = "";
         public string BrainNameA => brA?.Name ?? brainA.ToString();
         public string BrainNameB => brB?.Name ?? brainB.ToString();
+        public bool HumanPlaying => brainA == BrainType.Player || brainB == BrainType.Player;
+
+        /// Raised when a set starts from the menu, so the cameras can follow the right fighters.
+        public event Action<GameSetup> SetStarted;
 
         IFighterBrain brA, brB;
-        bool swapped;
+        bool swapped, fromMenu, logging;
         Vector3 spawnA, spawnB;
         float restartAt = -1f;
 
         void Awake()
         {
-            ReadCommandLine();
+            bool cmdRun = ReadCommandLine();
+            if (cmdRun || Application.isBatchMode) useMenu = false;
             Time.timeScale = timeScale;
         }
 
         void Start()
         {
             fighterA.Opponent = fighterB; fighterB.Opponent = fighterA;
-            brA = MakeBrain(brainA); brB = MakeBrain(brainB);
-            if (logger != null) logger.Open(runId);
+            if (useMenu) { ShowMenu(); return; }
+
+            // Headless / Editor quick test: same as the evaluation protocol.
+            brA = MakeBrain(brainA, 0, null); brB = MakeBrain(brainB, 1, null);
+            logging = logger != null;
+            if (logging) logger.Open(runId);
             StartMatch();
         }
 
-        IFighterBrain MakeBrain(BrainType t)
+        // ---------- interactive sets (menu) ----------
+
+        public void ShowMenu()
+        {
+            Running = false; SetOver = false; InMenu = true; restartAt = -1f;
+            CloseLog();
+            fighterA.ResetFighter(new Vector3(-2.5f, 0f, 0f), 90f);   // facing each other, as a backdrop
+            fighterB.ResetFighter(new Vector3(2.5f, 0f, 0f), -90f);
+        }
+
+        public void BeginSet(GameSetup s)
+        {
+            Setup = s;
+            switch (s.mode)
+            {
+                case GameMode.PvP: brainA = BrainType.Player; brainB = BrainType.Player; break;
+                case GameMode.PvAI:
+                    brainA = s.playerSide == 0 ? BrainType.Player : s.aiA;
+                    brainB = s.playerSide == 0 ? s.aiA : BrainType.Player;
+                    break;
+                default: brainA = s.aiA; brainB = s.aiB; break;
+            }
+            brA = MakeBrain(brainA, 0, s); brB = MakeBrain(brainB, 1, s);
+
+            seed = Environment.TickCount & 0x7fff;     // a new spawn set each time; logged in matches.csv
+            runId = $"{s.RunPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
+            matchesToRun = s.matches;
+            MatchIndex = 0; WinsA = WinsB = Draws = 0; LastResult = "";
+            fromMenu = true; InMenu = false; SetOver = false; restartAt = -1f;
+            CloseLog();
+            logging = s.writeLogs && logger != null;
+            if (logging) logger.Open(runId);
+            SetStarted?.Invoke(s);
+            StartMatch();
+        }
+
+        public void RestartSet() { if (Setup != null) BeginSet(Setup); }
+
+        public PlayerBrain PlayerBrainOf(int side) => (side == 0 ? brA : brB) as PlayerBrain;
+
+        IFighterBrain MakeBrain(BrainType t, int side, GameSetup s)
         {
             switch (t)
             {
-                case BrainType.Player: return new PlayerBrain();
+                case BrainType.Player:
+                    if (s != null && s.mode == GameMode.PvP)
+                        return side == 0 ? new PlayerBrain(KeyMap.P1, "Player1") : new PlayerBrain(KeyMap.P2, "Player2");
+                    return new PlayerBrain(KeyMap.Solo, "Player");
                 case BrainType.Random: return new RandomBrain();
                 case BrainType.FSM: return new FsmBrain(config);
                 case BrainType.BT: return new BtWrBrain(config, btwrWeights, randomized: false);
-                default: return new BtWrBrain(config, btwrWeights, randomized: true);
+                case BrainType.BTWR: return new BtWrBrain(config, btwrWeights, randomized: true);
+                default: throw new NotSupportedException(t + " needs a trained model (not available yet).");
             }
         }
+
+        // ---------- one match ----------
 
         void StartMatch()
         {
@@ -117,7 +182,7 @@ namespace ArenaRL
             var obsB = fighterB.Observe(timeLeft);
             if (decisionStep || brA.DecidesEveryStep) fighterA.Decide(obsA);
             if (decisionStep || brB.DecidesEveryStep) fighterB.Decide(obsB);
-            if (decisionStep && logger != null) logger.LogDecisionStep(this, fighterA, fighterB, obsA, obsB);
+            if (decisionStep && logging) logger.LogDecisionStep(this, fighterA, fighterB, obsA, obsB);
 
             fighterA.Act(dt); fighterB.Act(dt);
             fighterA.ResolveHits(); fighterB.ResolveHits();
@@ -131,20 +196,30 @@ namespace ArenaRL
             Running = false;
             string winner = fighterA.IsDead && fighterB.IsDead ? "draw"
                           : fighterB.IsDead ? "A" : fighterA.IsDead ? "B" : "draw";   // timeout = draw
+            if (winner == "A") WinsA++; else if (winner == "B") WinsB++; else Draws++;
             string who = winner == "A" ? BrainNameA : winner == "B" ? BrainNameB : "nobody";
-            LastResult = winner == "draw" ? "Draw" : $"{who} wins";
-            if (logger != null) logger.LogMatch(this, winner, swapped, spawnA, spawnB, fighterA, fighterB);
+            LastResult = winner == "draw" ? "Draw" : who + " wins";
+            if (logging) logger.LogMatch(this, winner, swapped, spawnA, spawnB, fighterA, fighterB);
 
             MatchIndex++;
-            if (matchesToRun > 0 && MatchIndex >= matchesToRun) { Finish(); return; }
-            bool human = brainA == BrainType.Player || brainB == BrainType.Player;
-            if (human) restartAt = Time.realtimeSinceStartup + restartDelay;
+            if (matchesToRun > 0 && MatchIndex >= matchesToRun)
+            {
+                if (fromMenu) { SetOver = true; CloseLog(); return; }
+                Finish(); return;
+            }
+            if (HumanPlaying || fromMenu) restartAt = Time.realtimeSinceStartup + restartDelay;
             else StartMatch();
+        }
+
+        void CloseLog()
+        {
+            if (logger != null) logger.Close();
+            logging = false;
         }
 
         void Finish()
         {
-            if (logger != null) logger.Close();
+            CloseLog();
             Debug.Log($"[ArenaRL] Finished {MatchIndex} matches, run '{runId}'.");
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
@@ -153,22 +228,25 @@ namespace ArenaRL
 #endif
         }
 
-        void ReadCommandLine()
+        /// Returns true when any run argument was given (then the menu is skipped).
+        bool ReadCommandLine()
         {
+            bool any = false;
             var args = Environment.GetCommandLineArgs();
             for (int i = 0; i < args.Length - 1; i++)
             {
                 string v = args[i + 1];
                 switch (args[i])
                 {
-                    case "-brainA": Enum.TryParse(v, true, out brainA); break;
-                    case "-brainB": Enum.TryParse(v, true, out brainB); break;
-                    case "-matches": int.TryParse(v, out matchesToRun); break;
-                    case "-seed": int.TryParse(v, out seed); break;
-                    case "-runId": runId = v; break;
-                    case "-timeScale": float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out timeScale); break;
+                    case "-brainA": Enum.TryParse(v, true, out brainA); any = true; break;
+                    case "-brainB": Enum.TryParse(v, true, out brainB); any = true; break;
+                    case "-matches": int.TryParse(v, out matchesToRun); any = true; break;
+                    case "-seed": int.TryParse(v, out seed); any = true; break;
+                    case "-runId": runId = v; any = true; break;
+                    case "-timeScale": float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out timeScale); any = true; break;
                 }
             }
+            return any;
         }
     }
 }

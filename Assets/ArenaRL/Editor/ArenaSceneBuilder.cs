@@ -22,11 +22,14 @@ namespace ArenaRL.EditorTools
             AssetDatabase.Refresh();
 
             int wallLayer = EnsureLayer(WallLayer);
+            int hideA = EnsureLayer("FirstPersonHideA"), hideB = EnsureLayer("FirstPersonHideB");
             var cfg = AssetDatabase.LoadAssetAtPath<ArenaConfig>(ConfigPath);
             if (cfg == null) { cfg = ScriptableObject.CreateInstance<ArenaConfig>(); AssetDatabase.CreateAsset(cfg, ConfigPath); }
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;   // plain grey ambient: no blue sky tint
+            RenderSettings.ambientLight = new Color(0.42f, 0.43f, 0.46f);
             var light = new GameObject("Directional Light").AddComponent<Light>();
             light.type = LightType.Directional;
             light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
@@ -42,7 +45,8 @@ namespace ArenaRL.EditorTools
             var wallMat = Mat("Wall", new Color(0.2f, 0.22f, 0.26f));
             var blueMat = Mat("FighterA_Blue", new Color(0.25f, 0.5f, 1f));
             var redMat = Mat("FighterB_Red", new Color(1f, 0.3f, 0.25f));
-            var noseMat = Mat("Nose", new Color(0.95f, 0.9f, 0.3f));
+            var partMat = Mat("FighterPart", Color.white);                 // FighterView tints each part
+            var teleMat = Mat("Telegraph", Color.white, "Sprites/Default");  // transparent, uses vertex colours
 
             var ground = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             ground.name = "Ground";
@@ -68,16 +72,20 @@ namespace ArenaRL.EditorTools
                 w.GetComponent<Renderer>().sharedMaterial = wallMat;
             }
 
-            var fa = MakeFighter("Fighter_A", 0, blueMat, noseMat, cfg, wallLayer, new Vector3(-3f, 1f, 0f));
-            var fb = MakeFighter("Fighter_B", 1, redMat, noseMat, cfg, wallLayer, new Vector3(3f, 1f, 0f));
+            var fa = MakeFighter("Fighter_A", 0, blueMat, new Color(0.25f, 0.5f, 1f), partMat, teleMat, hideA, cfg, wallLayer, new Vector3(-3f, 1f, 0f));
+            var fb = MakeFighter("Fighter_B", 1, redMat, new Color(1f, 0.3f, 0.25f), partMat, teleMat, hideB, cfg, wallLayer, new Vector3(3f, 1f, 0f));
 
             var mgrGo = new GameObject("MatchManager");
             var logger = mgrGo.AddComponent<MatchLogger>();
             var mgr = mgrGo.AddComponent<MatchManager>();
             mgr.config = cfg; mgr.fighterA = fa; mgr.fighterB = fb; mgr.logger = logger;
             mgr.brainA = BrainType.Player; mgr.brainB = BrainType.BTWR;
+            mgr.useMenu = true;
             var hud = mgrGo.AddComponent<ArenaHud>();
             hud.match = mgr;
+            mgrGo.AddComponent<MainMenu>().match = mgr;
+            var rig = cam.gameObject.AddComponent<CameraRig>();
+            rig.match = mgr; rig.hideLayerA = hideA; rig.hideLayerB = hideB;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings(ScenePath);
@@ -85,7 +93,8 @@ namespace ArenaRL.EditorTools
             Debug.Log("[ArenaRL] Arena scene built at " + ScenePath);
         }
 
-        static Fighter MakeFighter(string name, int team, Material body, Material nose, ArenaConfig cfg, int wallLayer, Vector3 pos)
+        static Fighter MakeFighter(string name, int team, Material body, Color teamColor, Material partMat, Material teleMat, int hideLayer,
+                                   ArenaConfig cfg, int wallLayer, Vector3 pos)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             go.name = name;
@@ -95,28 +104,29 @@ namespace ArenaRL.EditorTools
             var cc = go.AddComponent<CharacterController>();
             cc.height = 2f; cc.radius = 0.5f; cc.center = Vector3.zero; cc.skinWidth = 0.02f; cc.minMoveDistance = 0f;
 
-            var n = GameObject.CreatePrimitive(PrimitiveType.Cube);   // shows which way the fighter faces
-            n.name = "Nose";
-            Object.DestroyImmediate(n.GetComponent<Collider>());
-            n.transform.SetParent(go.transform, false);
-            n.transform.localPosition = new Vector3(0f, 0.5f, 0.5f);
-            n.transform.localScale = new Vector3(0.3f, 0.3f, 0.4f);
-            n.GetComponent<Renderer>().sharedMaterial = nose;
-
             var f = go.AddComponent<Fighter>();
             f.teamId = team; f.config = cfg; f.wallMask = 1 << wallLayer;
+            var view = go.AddComponent<FighterView>();                 // the visible character, built at start-up
+            view.teamColor = teamColor; view.partMaterial = partMat; view.telegraphMaterial = teleMat;
+            view.firstPersonHideLayer = hideLayer;
             return f;
         }
 
-        static Material Mat(string name, Color c)
+        static Material Mat(string name, Color c, string shaderName = null)
         {
             string path = $"{Root}/Materials/{name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (m != null) return m;
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            m = new Material(shader) { color = c };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-            AssetDatabase.CreateAsset(m, path);
+            if (m == null)
+            {
+                var shader = (shaderName != null ? Shader.Find(shaderName) : null)
+                             ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                m = new Material(shader) { color = c };
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                AssetDatabase.CreateAsset(m, path);
+            }
+            if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.1f);   // matte: less glare from the sky reflection
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", 0.1f);
+            EditorUtility.SetDirty(m);
             return m;
         }
 
