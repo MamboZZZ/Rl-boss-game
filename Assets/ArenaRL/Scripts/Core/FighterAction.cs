@@ -3,7 +3,7 @@ namespace ArenaRL
     public enum Move { None = 0, Forward = 1, Back = 2 }
     public enum Strafe { None = 0, Left = 1, Right = 2 }
     public enum Turn { None = 0, Left = 1, Right = 2 }
-    public enum Combat { None = 0, Attack = 1, Block = 2, Dodge = 3 }
+    public enum Combat { None = 0, Attack = 1, Block = 2, Dodge = 3, Heavy = 4 }   // Heavy: D-020
 
     /// One decision: four discrete branches, the same shape the ML-Agents agent will output.
     public struct FighterAction

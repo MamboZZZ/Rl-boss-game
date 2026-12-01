@@ -9,6 +9,6 @@ namespace ArenaRL
         public void OnMatchStart(int seed) { rng = new System.Random(seed); }
 
         public FighterAction Decide(in FighterObservation o) =>
-            FighterAction.FromBranches(rng.Next(3), rng.Next(3), rng.Next(3), rng.Next(4));
+            FighterAction.FromBranches(rng.Next(3), rng.Next(3), rng.Next(3), rng.Next(5));
     }
 }

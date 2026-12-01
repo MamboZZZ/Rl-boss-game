@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 namespace ArenaRL
 {
@@ -32,7 +33,8 @@ namespace ArenaRL
         }
 
         View vA, vB;
-        MainMenu menu;
+        ArenaUI menu;
+        float shake;
         Vector3 lastMouse;
         int fullMask;
 
@@ -45,13 +47,14 @@ namespace ArenaRL
             var camB = go.AddComponent<Camera>();
             camB.CopyFrom(main);
             camB.enabled = false;
+            camB.GetUniversalAdditionalCameraData().renderPostProcessing = true;   // split-screen half gets the same look
             vB = new View { cam = camB, target = 1 };
         }
 
         void Start()
         {
             if (match != null) match.SetStarted += Configure;
-            menu = match != null ? match.GetComponent<MainMenu>() : null;
+            menu = match != null ? match.GetComponent<ArenaUI>() : null;
         }
 
         void Configure(GameSetup s)
@@ -91,12 +94,24 @@ namespace ArenaRL
         {
             if (match == null || match.fighterA == null) return;
             float dt = Time.unscaledDeltaTime;
-            if (match.InMenu) { vA.target = -1; Single(); }
+            if (match.InMenu) { vA.target = -1; Single(); vA.overviewYaw += dt * 4f; }   // slow orbit behind the menu
             else HandleInput();
 
             Place(vA, dt);
             if (vB.cam.enabled) Place(vB, dt);
+
+            // Screen shake after hits (visual only), decays in about a quarter second.
+            if (shake > 0f)
+            {
+                float a = shake * shake;
+                vA.cam.transform.position += Random.insideUnitSphere * a * 0.6f;
+                if (vB.cam.enabled) vB.cam.transform.position += Random.insideUnitSphere * a * 0.6f;
+                shake = Mathf.MoveTowards(shake, 0f, dt * 2.5f);
+            }
         }
+
+        /// Called by ArenaEffects on hits and knock-outs.
+        public void AddShake(float amount) => shake = Mathf.Clamp01(Mathf.Max(shake, amount * 2f));
 
         void HandleInput()
         {

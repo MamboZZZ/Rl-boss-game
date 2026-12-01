@@ -1,0 +1,102 @@
+using UnityEngine;
+
+namespace ArenaRL
+{
+    /// Hit sparks, block sparks, impact flash, dodge and knock-out dust, and camera shake (D-017). Visual only: it listens to
+    /// the fighters and never changes them. Off in batch mode, so headless runs do no extra work.
+    public class ArenaEffects : MonoBehaviour
+    {
+        public MatchManager match;
+        public CameraRig rig;
+        public Material fxMaterial;          // soft dot, Sprites/Default, tint > 1 for bloom
+
+        ParticleSystem sparks, flash, dust;
+        CombatState lastA, lastB;
+        bool deadA, deadB;
+
+        void Awake()
+        {
+            if (Application.isBatchMode) { enabled = false; return; }
+            sparks = MakeSystem("Sparks", 0.08f, 0.16f, 0.22f, 0.4f, 3f, 9f, 2.2f, 0.25f);
+            flash = MakeSystem("Flash", 0.9f, 1.3f, 0.08f, 0.12f, 0f, 0f, 0f, 0f);
+            dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f);
+        }
+
+        void Start()
+        {
+            if (!enabled || match == null) return;
+            match.fighterA.HitLanded += (t, d, b) => OnHit(match.fighterA, t, b);
+            match.fighterB.HitLanded += (t, d, b) => OnHit(match.fighterB, t, b);
+        }
+
+        void OnHit(Fighter attacker, Fighter target, bool blocked)
+        {
+            Vector3 dir = attacker.transform.position - target.transform.position; dir.y = 0f;
+            dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : target.transform.forward;
+            Vector3 at = target.transform.position + dir * 0.45f + Vector3.up * 0.55f;
+            Color c = blocked ? new Color(0.55f, 0.8f, 1f) : new Color(1f, 0.65f, 0.2f);
+            bool heavy = attacker.AttackIsHeavy;
+            Burst(sparks, at, dir, blocked ? 12 : heavy ? 44 : 26, c);
+            Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.7f) : new Color(1f, 0.9f, 0.6f, 0.9f));
+            if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f);
+        }
+
+        void LateUpdate()
+        {
+            if (match == null || match.fighterA == null) return;
+            Watch(match.fighterA, ref lastA, ref deadA);
+            Watch(match.fighterB, ref lastB, ref deadB);
+        }
+
+        void Watch(Fighter f, ref CombatState last, ref bool wasDead)
+        {
+            Vector3 feet = f.transform.position + Vector3.down * 0.95f;
+            if (f.State == CombatState.Dodging && last != CombatState.Dodging)
+                Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
+            if (f.IsDead && !wasDead)
+            {
+                Burst(dust, feet, Vector3.up, 28, new Color(0.85f, 0.75f, 0.6f, 0.7f));
+                if (rig != null) rig.AddShake(0.3f);
+            }
+            last = f.State; wasDead = f.IsDead;
+        }
+
+        static void Burst(ParticleSystem ps, Vector3 pos, Vector3 dir, int count, Color color)
+        {
+            ps.transform.position = pos;
+            ps.transform.rotation = dir.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(dir) : Quaternion.identity;
+            var main = ps.main; main.startColor = color;
+            ps.Emit(count);
+        }
+
+        ParticleSystem MakeSystem(string name, float size0, float size1, float life0, float life1, float speed0, float speed1, float gravity, float cone)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false; main.loop = true; main.maxParticles = 300;   // keeps simulating; particles only come from Emit()
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startSize = new ParticleSystem.MinMaxCurve(size0, size1);
+            main.startLifetime = new ParticleSystem.MinMaxCurve(life0, life1);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(speed0, speed1);
+            main.gravityModifier = gravity;
+            var em = ps.emission; em.enabled = false;
+            var shape = ps.shape; shape.enabled = cone > 0f;
+            shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = cone * 90f; shape.radius = 0.05f;
+            var sol = ps.sizeOverLifetime; sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 1f, 1f, 0f));
+            var col = ps.colorOverLifetime; col.enabled = true;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
+            col.color = g;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = fxMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ps.Play();
+            return ps;
+        }
+    }
+}

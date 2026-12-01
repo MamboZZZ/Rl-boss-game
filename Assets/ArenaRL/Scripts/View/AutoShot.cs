@@ -18,6 +18,7 @@ namespace ArenaRL
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "-autoshot")
                 {
+                    Application.runInBackground = true;           // keep running when the window loses focus
                     var go = new GameObject("AutoShot");
                     go.AddComponent<AutoShot>().folder = Path.GetFullPath(args[i + 1]);
                 }
@@ -39,11 +40,20 @@ namespace ArenaRL
             var want = new[] { CombatState.Windup, CombatState.Active, CombatState.Blocking, CombatState.Dodging };
             var done = new bool[want.Length];
             float until = Time.realtimeSinceStartup + 40f;
-            while (Time.realtimeSinceStartup < until && System.Array.IndexOf(done, false) >= 0)
+            bool heavyDone = false;
+            while (Time.realtimeSinceStartup < until && (System.Array.IndexOf(done, false) >= 0 || !heavyDone))
             {
                 for (int k = 0; k < 2; k++)
                 {
                     var f = k == 0 ? match.fighterA : match.fighterB;
+                    if (!heavyDone && f.State == CombatState.Windup && f.AttackIsHeavy && f.StateProgress > 0.7f)
+                    {
+                        rig.Follow(k == 0 ? 1 : 0, CameraView.ThirdPerson);
+                        yield return null; yield return null;
+                        heavyDone = true;
+                        yield return Shot($"2_HeavyWindup_{(k == 0 ? "blue" : "red")}");
+                        break;
+                    }
                     int i = System.Array.IndexOf(want, f.State);
                     bool ready = i >= 0 && !done[i] && (f.State != CombatState.Windup || f.StateProgress > 0.6f);
                     if (!ready) continue;
@@ -54,6 +64,25 @@ namespace ArenaRL
                     break;
                 }
                 yield return null;
+            }
+
+            if (!heavyDone)      // heavy attacks are rare in FSM vs BT-WR; Random throws many (1 in 5 of its combat choices)
+            {
+                match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.FSM, matches = 0, writeLogs = false });
+                float until2 = Time.realtimeSinceStartup + 25f;
+                while (!heavyDone && Time.realtimeSinceStartup < until2)
+                {
+                    for (int k = 0; k < 2 && !heavyDone; k++)
+                    {
+                        var f = k == 0 ? match.fighterA : match.fighterB;
+                        if (f.State != CombatState.Windup || !f.AttackIsHeavy || f.StateProgress <= 0.7f) continue;
+                        rig.Follow(k == 0 ? 1 : 0, CameraView.ThirdPerson);
+                        yield return null; yield return null;
+                        heavyDone = true;
+                        yield return Shot($"2_HeavyWindup_{(k == 0 ? "blue" : "red")}");
+                    }
+                    yield return null;
+                }
             }
 
             rig.Follow(0, CameraView.FirstPerson);

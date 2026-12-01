@@ -1,0 +1,5 @@
+Knight Pack by Quaternius (KnightCharacter.fbx, Sword.fbx, Helmet1.fbx)
+License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+Source: https://opengameart.org/content/lowpoly-animated-knight (uploaded by quaternius, 2018-07-15),
+        also https://quaternius.com/packs/knightcharacter.html (license file in the linked Drive folder says CC0 1.0).
+Downloaded 2026-11-30. Attribution is not required; kept here so the origin is clear.

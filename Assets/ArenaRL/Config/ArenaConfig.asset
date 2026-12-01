@@ -23,10 +23,17 @@ MonoBehaviour:
   attackDamage: 10
   attackRange: 2
   attackConeDegrees: 90
-  attackWindup: 0.2
+  attackWindup: 0.3
   attackActive: 0.1
   attackRecovery: 0.3
   attackCooldown: 0.6
+  attackMoveMultiplier: 0.5
+  heavyDamage: 20
+  heavyWindup: 0.45
+  heavyActive: 0.1
+  heavyRecovery: 0.5
+  heavyCooldown: 1.2
+  reactionDelay: 0.23
   blockDamageFactor: 0.2
   blockConeDegrees: 120
   dodgeDuration: 0.25

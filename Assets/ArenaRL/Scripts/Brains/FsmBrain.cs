@@ -1,10 +1,12 @@
 namespace ArenaRL
 {
     /// Basic baseline (D-014): a finite-state machine Chase → Attack → Retreat, with Block when threatened.
+    /// D-020: a heavy attack cannot be blocked, so against one it dodges (or backs off if the dodge is on cooldown),
+    /// and it uses its own heavy attack when the opponent is blocking.
     /// Deterministic: the same situation always gives the same action.
     public class FsmBrain : IFighterBrain
     {
-        public enum S { Chase, Attack, Retreat, Block }
+        public enum S { Chase, Attack, Retreat, Block, Evade }
 
         readonly ArenaConfig cfg;
         public S state;
@@ -21,11 +23,19 @@ namespace ArenaRL
         public FighterAction Decide(in FighterObservation o)
         {
             // Transitions
-            if (BotUtil.Threatened(o, cfg) && state != S.Attack) state = S.Block;
+            if (BotUtil.Threatened(o, cfg) && state != S.Attack && state != S.Evade)
+            {
+                if (!BotUtil.ThreatenedHeavy(o, cfg)) state = S.Block;
+                else if (o.DodgeReady) state = S.Evade;
+                else { state = S.Retreat; retreatLeft = retreatDecisions; }
+            }
             switch (state)
             {
                 case S.Block:
                     if (!o.OppAttacking) state = S.Chase;
+                    break;
+                case S.Evade:
+                    if (o.selfState != CombatState.Dodging && !o.DodgeReady) { state = S.Retreat; retreatLeft = retreatDecisions; }
                     break;
                 case S.Chase:
                     if (BotUtil.InRange(o, cfg) && BotUtil.Facing(o, cfg) && o.AttackReady) state = S.Attack;
@@ -44,7 +54,10 @@ namespace ArenaRL
             switch (state)
             {
                 case S.Block: return new FighterAction(Move.None, Strafe.None, turn, Combat.Block);
-                case S.Attack: return new FighterAction(Move.None, Strafe.None, turn, Combat.Attack);
+                case S.Evade: return new FighterAction(Move.Back, Strafe.None, turn, Combat.Dodge);
+                case S.Attack:
+                    var hit = o.oppState == CombatState.Blocking ? Combat.Heavy : Combat.Attack;   // guard break against a blocker
+                    return new FighterAction(Move.None, Strafe.None, turn, hit);
                 case S.Retreat: return new FighterAction(Move.Back, Strafe.None, turn, Combat.None);
                 default:
                     var move = BotUtil.InRange(o, cfg, 0.8f) ? Move.None : Move.Forward;

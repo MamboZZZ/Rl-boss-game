@@ -9,7 +9,7 @@ namespace ArenaRL
     /// Runs matches: spawns, steps both fighters in a fixed order, detects the result, logs, restarts.
     /// Two ways in:
     ///   headless / command line: -brainA FSM -brainB BTWR -matches 400 -seed 0 -runId eval_fsm_btwr -timeScale 20 (no menu)
-    ///   interactive: the MainMenu calls BeginSet(setup); a set of 1/3/5 matches (or endless) then returns to the menu.
+    ///   interactive: the menu (ArenaUI) calls BeginSet(setup); a set of 1/3/5 matches (or endless) then returns to the menu.
     public class MatchManager : MonoBehaviour
     {
         public ArenaConfig config;
@@ -47,6 +47,9 @@ namespace ArenaRL
         public int Draws { get; private set; }
         public GameSetup Setup { get; private set; }
         public string LastResult { get; private set; } = "";
+        /// "A", "B" or "draw" for the last finished match, and whether it ended on time.
+        public string LastWinner { get; private set; } = "";
+        public bool LastByTimeout { get; private set; }
         public string BrainNameA => brA?.Name ?? brainA.ToString();
         public string BrainNameB => brB?.Name ?? brainB.ToString();
         public bool HumanPlaying => brainA == BrainType.Player || brainB == BrainType.Player;
@@ -105,7 +108,7 @@ namespace ArenaRL
             seed = Environment.TickCount & 0x7fff;     // a new spawn set each time; logged in matches.csv
             runId = $"{s.RunPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
             matchesToRun = s.matches;
-            MatchIndex = 0; WinsA = WinsB = Draws = 0; LastResult = "";
+            MatchIndex = 0; WinsA = WinsB = Draws = 0; LastResult = ""; LastWinner = "";
             fromMenu = true; InMenu = false; SetOver = false; restartAt = -1f;
             CloseLog();
             logging = s.writeLogs && logger != null;
@@ -178,14 +181,16 @@ namespace ArenaRL
             bool decisionStep = Step % config.decisionPeriod == 0;
 
             // Both observe first, then both act: neither fighter sees the other's new action this step.
-            var obsA = fighterA.Observe(timeLeft);
-            var obsB = fighterB.Observe(timeLeft);
+            // Bots and the RL agent see the opponent ReactionDelaySteps late (D-020, [9]); a human has their own reaction time.
+            var obsA = fighterA.Observe(timeLeft, brA is PlayerBrain ? 0 : config.ReactionDelaySteps);
+            var obsB = fighterB.Observe(timeLeft, brB is PlayerBrain ? 0 : config.ReactionDelaySteps);
             if (decisionStep || brA.DecidesEveryStep) fighterA.Decide(obsA);
             if (decisionStep || brB.DecidesEveryStep) fighterB.Decide(obsB);
             if (decisionStep && logging) logger.LogDecisionStep(this, fighterA, fighterB, obsA, obsB);
 
             fighterA.Act(dt); fighterB.Act(dt);
             fighterA.ResolveHits(); fighterB.ResolveHits();
+            fighterA.RecordSnapshot(); fighterB.RecordSnapshot();
             Step++;
 
             if (fighterA.IsDead || fighterB.IsDead || Step >= MaxSteps) EndMatch();
@@ -194,15 +199,23 @@ namespace ArenaRL
         void EndMatch()
         {
             Running = false;
-            string winner = fighterA.IsDead && fighterB.IsDead ? "draw"
-                          : fighterB.IsDead ? "A" : fighterA.IsDead ? "B" : "draw";   // timeout = draw
+            LastByTimeout = !fighterA.IsDead && !fighterB.IsDead;
+            string winner;
+            if (fighterA.IsDead && fighterB.IsDead) winner = "draw";
+            else if (fighterB.IsDead) winner = "A";
+            else if (fighterA.IsDead) winner = "B";
+            else    // timeout (D-019): more HP wins; equal HP is a draw. HP moves in steps of 2, so 0.5 is a safe margin.
+                winner = fighterA.Hp > fighterB.Hp + 0.5f ? "A" : fighterB.Hp > fighterA.Hp + 0.5f ? "B" : "draw";
+            LastWinner = winner;
             if (winner == "A") WinsA++; else if (winner == "B") WinsB++; else Draws++;
             string who = winner == "A" ? BrainNameA : winner == "B" ? BrainNameB : "nobody";
             LastResult = winner == "draw" ? "Draw" : who + " wins";
             if (logging) logger.LogMatch(this, winner, swapped, spawnA, spawnB, fighterA, fighterB);
 
             MatchIndex++;
-            if (matchesToRun > 0 && MatchIndex >= matchesToRun)
+            // Menu sets are "best of N": stop once one side has more than half of N wins (headless runs always play all N).
+            bool decided = fromMenu && matchesToRun > 0 && Mathf.Max(WinsA, WinsB) * 2 > matchesToRun;
+            if (matchesToRun > 0 && (MatchIndex >= matchesToRun || decided))
             {
                 if (fromMenu) { SetOver = true; CloseLog(); return; }
                 Finish(); return;

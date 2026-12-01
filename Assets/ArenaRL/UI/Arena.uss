@@ -1,0 +1,97 @@
+/* ArenaRL UI (D-017): flat, dark, rounded. Accent = gold; teams = blue / red. */
+
+.layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.overlay { background-color: rgba(8, 10, 14, 0.55); align-items: center; justify-content: center; }
+.menu-overlay { background-color: rgba(8, 10, 14, 0.30); align-items: flex-start; justify-content: center; padding-left: 90px; }
+
+.card {
+    background-color: rgba(17, 19, 26, 0.93);
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: rgba(255, 255, 255, 0.08);
+    padding: 30px 34px 28px 34px;
+    width: 660px;
+}
+.card.small { width: 420px; align-items: stretch; }
+
+.title { font-size: 52px; -unity-font-style: bold; color: rgb(243, 237, 226); letter-spacing: 8px; }
+.subtitle { font-size: 15px; color: rgb(140, 147, 163); margin-bottom: 10px; white-space: normal; }
+.card-title { font-size: 30px; -unity-font-style: bold; color: rgb(243, 237, 226); letter-spacing: 4px; margin-bottom: 10px; -unity-text-align: middle-center; }
+.card-sub { font-size: 16px; color: rgb(201, 206, 216); margin-bottom: 16px; -unity-text-align: middle-center; white-space: normal; }
+.section { font-size: 12px; color: rgb(140, 147, 163); letter-spacing: 3px; margin-top: 16px; margin-bottom: 6px; -unity-font-style: bold; }
+
+.seg { flex-direction: row; background-color: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 3px; }
+.seg.wrap { flex-wrap: wrap; }
+.seg-btn {
+    flex-grow: 1; flex-basis: 0; margin: 0; height: 38px;
+    border-width: 0; border-radius: 8px;
+    background-color: rgba(0, 0, 0, 0);
+    color: rgb(201, 206, 216); font-size: 15px; -unity-text-align: middle-center;
+    transition-duration: 0.12s; transition-property: background-color, color;
+}
+.seg.wrap .seg-btn { flex-basis: 30%; height: 46px; margin: 1px; }
+.seg-btn:hover { background-color: rgba(255, 255, 255, 0.08); }
+.seg-btn.selected { background-color: rgb(232, 176, 74); color: rgb(22, 24, 31); -unity-font-style: bold; }
+.seg-btn:disabled { color: rgb(88, 94, 106); }
+.seg-btn.blue.selected { background-color: rgb(76, 141, 255); color: white; }
+.seg-btn.red.selected { background-color: rgb(255, 90, 78); color: white; }
+
+.primary {
+    height: 54px; margin: 24px 0 0 0; border-radius: 11px; border-width: 0;
+    background-color: rgb(232, 176, 74); color: rgb(22, 24, 31);
+    font-size: 20px; -unity-font-style: bold; letter-spacing: 4px;
+    transition-duration: 0.12s; transition-property: background-color;
+}
+.primary:hover { background-color: rgb(245, 196, 99); }
+.primary:disabled { background-color: rgb(74, 78, 87); color: rgb(122, 128, 140); }
+.ghost {
+    height: 42px; margin: 8px 0 0 0; border-radius: 11px; border-width: 0;
+    background-color: rgba(255, 255, 255, 0.06); color: rgb(201, 206, 216); font-size: 15px;
+    transition-duration: 0.12s; transition-property: background-color;
+}
+.ghost:hover { background-color: rgba(255, 255, 255, 0.12); }
+.controls { font-size: 12px; color: rgb(140, 147, 163); white-space: normal; margin-top: 16px; }
+
+/* ---------- HUD ---------- */
+.topbar { position: absolute; left: 0; right: 0; top: 0; flex-direction: row; justify-content: space-between; align-items: flex-start; padding: 22px 30px; }
+.fcard { width: 440px; background-color: rgba(10, 12, 16, 0.5); border-radius: 12px; padding: 10px 14px; }
+.fcard.right { align-items: flex-end; }
+.fname { font-size: 24px; -unity-font-style: bold; color: white; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); }
+.fbrain { font-size: 12px; color: rgb(185, 191, 203); letter-spacing: 3px; -unity-font-style: bold; }
+.hpbar {
+    height: 16px; width: 100%; margin-top: 7px; overflow: hidden;
+    background-color: rgba(0, 0, 0, 0.55); border-radius: 8px;
+    border-width: 1px; border-color: rgba(255, 255, 255, 0.14);
+}
+.hp-trail { position: absolute; top: 0; bottom: 0; background-color: rgba(255, 244, 220, 0.85); }
+.hp-fill { position: absolute; top: 0; bottom: 0; }
+.left .hp-trail, .left .hp-fill { left: 0; }
+.right .hp-trail, .right .hp-fill { right: 0; }
+.hp-fill.blue { background-color: rgb(76, 141, 255); }
+.hp-fill.red { background-color: rgb(255, 90, 78); }
+.hptext { font-size: 13px; color: rgb(220, 224, 232); margin-top: 3px; }
+
+.centerbox { align-items: center; background-color: rgba(10, 12, 16, 0.55); border-radius: 14px; padding: 4px 22px 8px 22px; min-width: 150px; }
+.timer { font-size: 44px; -unity-font-style: bold; color: white; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
+.timer.low { color: rgb(255, 120, 100); }
+.setline { font-size: 12px; color: rgb(185, 191, 203); letter-spacing: 3px; -unity-font-style: bold; }
+.score { font-size: 18px; color: rgb(232, 176, 74); -unity-font-style: bold; margin-top: 2px; }
+.speed { font-size: 12px; color: rgb(232, 176, 74); margin-top: 2px; }
+
+.banner {
+    position: absolute; left: 0; right: 0; top: 36%;
+    -unity-text-align: middle-center; font-size: 76px; -unity-font-style: bold; letter-spacing: 12px;
+    color: white; text-shadow: 0 4px 14px rgba(0, 0, 0, 0.75);
+    transition-duration: 0.18s; transition-property: opacity, scale;
+}
+.banner.blue { color: rgb(120, 170, 255); }
+.banner.red { color: rgb(255, 125, 110); }
+.banner.gold { color: rgb(245, 196, 99); }
+
+.hint {
+    position: absolute; left: 30px; bottom: 20px;
+    font-size: 13px; color: rgba(230, 232, 238, 0.85);
+    background-color: rgba(10, 12, 16, 0.55); border-radius: 8px; padding: 8px 12px;
+    transition-duration: 0.6s; transition-property: opacity;
+}
+.divider { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1px; background-color: rgba(10, 12, 16, 0.9); }

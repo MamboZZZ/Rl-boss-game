@@ -22,5 +22,8 @@ namespace ArenaRL
         /// The opponent is attacking and close enough that the attack could reach me soon.
         public static bool Threatened(in FighterObservation o, ArenaConfig cfg) =>
             o.OppAttacking && o.distance <= cfg.attackRange * 1.3f;
+
+        /// Threatened by a heavy attack, which a block cannot stop (D-020).
+        public static bool ThreatenedHeavy(in FighterObservation o, ArenaConfig cfg) => Threatened(o, cfg) && o.oppHeavy;
     }
 }

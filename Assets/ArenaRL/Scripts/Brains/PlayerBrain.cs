@@ -23,12 +23,12 @@ namespace ArenaRL
             bool w = Input.GetKey(keys.forward), s = Input.GetKey(keys.back);
             bool a = Input.GetKey(keys.strafeLeft), d = Input.GetKey(keys.strafeRight);
             bool q = Input.GetKey(keys.turnLeft), e = Input.GetKey(keys.turnRight);
-            bool atk = Input.GetKey(keys.attack), blk = Input.GetKey(keys.block), dg = Input.GetKey(keys.dodge);
+            bool atk = keys.Attack, blk = keys.Block, dg = keys.Dodge, hv = keys.Heavy;
 
             var move = w && !s ? Move.Forward : s && !w ? Move.Back : Move.None;
             var strafe = d && !a ? Strafe.Right : a && !d ? Strafe.Left : Strafe.None;
             var turn = e && !q ? Turn.Right : q && !e ? Turn.Left : (autoFace ? BotUtil.TurnToward(o) : Turn.None);
-            var combat = atk ? Combat.Attack : dg ? Combat.Dodge : blk ? Combat.Block : Combat.None;
+            var combat = dg ? Combat.Dodge : hv ? Combat.Heavy : atk ? Combat.Attack : blk ? Combat.Block : Combat.None;   // dodge first, so it can cancel a wind-up while an attack key is held
             return new FighterAction(move, strafe, turn, combat);
         }
     }

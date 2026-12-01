@@ -20,6 +20,8 @@ namespace ArenaRL
         public FighterAction CurrentAction { get; private set; }
         public Vector3 Velocity { get; private set; }
         public bool IsDead => Hp <= 0f;
+        /// True while the current attack (wind-up, active, recovery) is a heavy one (D-020).
+        public bool AttackIsHeavy { get; private set; }
 
         // Per-match statistics for the match log.
         public float DamageDealt { get; private set; }
@@ -55,10 +57,14 @@ namespace ArenaRL
             Velocity = Vector3.zero;
             lastPos = transform.position;
             DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0;
+            AttackIsHeavy = false;
+            historyHead = -1; historyCount = 0;
+            RecordSnapshot();                        // the spawn is what the opponent "remembers" for the first steps
         }
 
         public bool AttackAllowed => (State == CombatState.Idle || State == CombatState.Blocking) && attackCdSteps == 0;
-        public bool DodgeAllowed => (State == CombatState.Idle || State == CombatState.Blocking) && dodgeCdSteps == 0;
+        /// Dodge is also allowed during wind-up: it cancels the attack (D-019). Active and recovery stay committed.
+        public bool DodgeAllowed => (State == CombatState.Idle || State == CombatState.Blocking || State == CombatState.Windup) && dodgeCdSteps == 0;
 
         /// Step 1: ask the brain for a new action (only on decision steps).
         public void Decide(FighterObservation obs)
@@ -77,10 +83,11 @@ namespace ArenaRL
             var a = CurrentAction;
             if (State == CombatState.Idle || State == CombatState.Blocking)
             {
-                if (!requestUsed && a.combat == Combat.Attack && AttackAllowed)
+                if (!requestUsed && (a.combat == Combat.Attack || a.combat == Combat.Heavy) && AttackAllowed)
                 {
-                    EnterTimed(CombatState.Windup, config.Steps(config.attackWindup));
-                    attackCdSteps = config.Steps(config.attackCooldown);
+                    AttackIsHeavy = a.combat == Combat.Heavy;
+                    EnterTimed(CombatState.Windup, config.Steps(AttackIsHeavy ? config.heavyWindup : config.attackWindup));
+                    attackCdSteps = config.Steps(AttackIsHeavy ? config.heavyCooldown : config.attackCooldown);
                     requestUsed = true;
                 }
                 else if (!requestUsed && a.combat == Combat.Dodge && DodgeAllowed)
@@ -93,6 +100,15 @@ namespace ArenaRL
                 else if (a.combat == Combat.Block) State = CombatState.Blocking;
                 else if (State == CombatState.Blocking) State = CombatState.Idle;
             }
+            else if (State == CombatState.Windup && !requestUsed && a.combat == Combat.Dodge && DodgeAllowed)
+            {
+                // Dodge-cancel: the attack is dropped, its cooldown is not refunded (so a feint has a cost).
+                AttackIsHeavy = false;
+                EnterTimed(CombatState.Dodging, config.Steps(config.dodgeDuration));
+                dodgeCdSteps = config.Steps(config.dodgeCooldown);
+                dodgeDirWorld = DodgeDirection(a);
+                requestUsed = true;
+            }
 
             Vector3 move = Vector3.zero;
             if (State == CombatState.Idle || State == CombatState.Blocking)
@@ -104,11 +120,19 @@ namespace ArenaRL
                 move = transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed;
                 if (State == CombatState.Blocking) move *= config.blockMoveMultiplier;
             }
+            else if (State == CombatState.Windup || State == CombatState.Recovery)
+            {
+                // Slow step-in or step-back while winding up or recovering; no turning, so the hit direction stays readable.
+                // Recovery still blocks attack, block and dodge, so a missed attack can be punished.
+                float fwd = a.move == Move.Forward ? 1f : a.move == Move.Back ? -1f : 0f;
+                float side = a.strafe == Strafe.Right ? 1f : a.strafe == Strafe.Left ? -1f : 0f;
+                move = (transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed) * config.attackMoveMultiplier;
+            }
             else if (State == CombatState.Dodging)
             {
                 move = dodgeDirWorld * config.dodgeSpeed;
             }
-            // Windup / Active / Recovery: committed, no movement or turning.
+            // Active (0.1 s): committed, no movement or turning.
 
             cc.Move(move * dt);
             var p = transform.position;
@@ -126,35 +150,87 @@ namespace ArenaRL
             if (Vector3.Angle(transform.forward, toTarget) > config.attackConeDegrees * 0.5f) return;
             if (Opponent.State == CombatState.Dodging) return;          // dodge = invulnerable
 
-            bool blocked = Opponent.State == CombatState.Blocking &&
+            // A heavy attack goes through a block (guard break, D-020); a light one is reduced to chip damage.
+            bool blocked = !AttackIsHeavy && Opponent.State == CombatState.Blocking &&
                            Vector3.Angle(Opponent.transform.forward, -toTarget) <= config.blockConeDegrees * 0.5f;
-            float dmg = config.attackDamage * (blocked ? config.blockDamageFactor : 1f);
+            float dmg = (AttackIsHeavy ? config.heavyDamage : config.attackDamage) * (blocked ? config.blockDamageFactor : 1f);
             Opponent.Hp = Mathf.Max(0f, Opponent.Hp - dmg);
             hitApplied = true;
             DamageDealt += dmg;
             if (blocked) HitsBlocked++; else HitsLanded++;
+            // An unblocked hit cancels the target's heavy wind-up ("light beats heavy"); its cooldown stays spent.
+            if (!blocked && Opponent.State == CombatState.Windup && Opponent.AttackIsHeavy) Opponent.Interrupt();
             HitLanded?.Invoke(Opponent, dmg, blocked);
         }
 
-        public FighterObservation Observe(float timeLeftFrac)
+        void Interrupt()
+        {
+            State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false;
+            Interrupted?.Invoke();
+        }
+
+        /// Raised when this fighter's heavy wind-up is cancelled by a hit.
+        public event Action Interrupted;
+
+        // ---------- what the other fighter can see, with a reaction delay (D-020) ----------
+
+        public struct Snapshot
+        {
+            public Vector3 pos, fwd, vel;
+            public float hp, progress;
+            public CombatState state;
+            public bool heavy;
+        }
+
+        const int HistoryLength = 64;
+        readonly Snapshot[] history = new Snapshot[HistoryLength];
+        int historyHead = -1, historyCount;
+
+        /// Called by the MatchManager once per physics step, after hits are resolved.
+        public void RecordSnapshot()
+        {
+            historyHead = (historyHead + 1) % HistoryLength;
+            history[historyHead] = new Snapshot
+            {
+                pos = transform.position, fwd = transform.forward, vel = Velocity, hp = Hp,
+                progress = StateProgress, state = State, heavy = AttackIsHeavy && IsAttacking
+            };
+            historyCount = Mathf.Min(historyCount + 1, HistoryLength);
+        }
+
+        /// This fighter as it was `stepsAgo` steps ago (0 = now). Early in a match it returns the oldest record (the spawn).
+        public Snapshot Past(int stepsAgo)
+        {
+            if (historyCount == 0) RecordSnapshot();
+            stepsAgo = Mathf.Clamp(stepsAgo, 0, historyCount - 1);
+            return history[(historyHead - stepsAgo + HistoryLength) % HistoryLength];
+        }
+
+        public bool IsAttacking => State == CombatState.Windup || State == CombatState.Active || State == CombatState.Recovery;
+
+        /// delaySteps: how old the opponent information is (D-020 reaction delay; 0 for a human, who has their own).
+        /// Own state, cooldowns and wall rays are always current: a fighter knows itself.
+        public FighterObservation Observe(float timeLeftFrac, int delaySteps = 0)
         {
             var o = new FighterObservation();
-            var op = Opponent;
-            Vector3 rel = op.transform.position - transform.position; rel.y = 0f;
+            var op = Opponent.Past(delaySteps);
+            Vector3 rel = op.pos - transform.position; rel.y = 0f;
             Vector3 local = transform.InverseTransformDirection(rel);
             o.selfHpFrac = Hp / config.maxHp;
-            o.oppHpFrac = op.Hp / config.maxHp;
+            o.oppHpFrac = op.hp / config.maxHp;
             o.oppLocalPos = new Vector2(local.x, local.z);
             o.distance = rel.magnitude;
             o.angleToOpp = Vector3.SignedAngle(transform.forward, rel, Vector3.up);
-            o.oppFacingMe = rel.sqrMagnitude > 1e-6f ? Vector3.Dot(op.transform.forward, -rel.normalized) : 0f;
-            Vector3 lv = transform.InverseTransformDirection(op.Velocity);
+            o.oppFacingMe = rel.sqrMagnitude > 1e-6f ? Vector3.Dot(op.fwd, -rel.normalized) : 0f;
+            Vector3 lv = transform.InverseTransformDirection(op.vel);
             o.oppLocalVel = new Vector2(lv.x, lv.z);
-            o.selfAttackCdFrac = attackCdSteps / (float)config.Steps(config.attackCooldown);
+            o.selfAttackCdFrac = attackCdSteps / (float)config.Steps(config.LongestCooldown);
             o.selfDodgeCdFrac = dodgeCdSteps / (float)config.Steps(config.dodgeCooldown);
             o.selfState = State;
-            o.oppState = op.State;
-            o.oppStateProgress = op.StateProgress;
+            o.selfHeavy = AttackIsHeavy && IsAttacking;
+            o.oppState = op.state;
+            o.oppStateProgress = op.progress;
+            o.oppHeavy = op.heavy;
             float maxDist = config.arenaRadius * 2f;
             Vector3 origin = transform.position;
             for (int r = 0; r < 6; r++)
@@ -184,9 +260,9 @@ namespace ArenaRL
             if (--stateStepsLeft > 0) return;
             switch (State)
             {
-                case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(config.attackActive)); break;
-                case CombatState.Active: EnterTimed(CombatState.Recovery, config.Steps(config.attackRecovery)); break;
-                default: State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; break;
+                case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(AttackIsHeavy ? config.heavyActive : config.attackActive)); break;
+                case CombatState.Active: EnterTimed(CombatState.Recovery, config.Steps(AttackIsHeavy ? config.heavyRecovery : config.attackRecovery)); break;
+                default: State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false; break;
             }
         }
 
