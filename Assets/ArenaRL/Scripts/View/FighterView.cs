@@ -25,7 +25,7 @@ namespace ArenaRL
         static readonly Color GoldTrim = new Color(0.85f, 0.68f, 0.25f);
 
         Fighter f;
-        Transform root, upper, armR, armL, shield, legL, legR;
+        Transform interp, root, upper, armR, armL, shield, legL, legR;
         Renderer[] bodyR, trimR;
         Renderer swordR, shieldR, visorR, crestR, beltR;
         Renderer[] all;
@@ -50,6 +50,8 @@ namespace ArenaRL
             if (mr != null) mr.enabled = false;                       // the plain capsule is replaced by the parts below
             var nose = transform.Find("Nose");
             if (nose != null) nose.gameObject.SetActive(false);
+            // Everything visible hangs under Interp, which is drawn between the last two physics poses (D-021, [121], [122]).
+            interp = Node("Interp", transform, Vector3.zero);
             if (knightModel != null) BuildKnight(); else Build();
         }
 
@@ -57,7 +59,7 @@ namespace ArenaRL
         {
             int hide = firstPersonHideLayer >= 0 ? firstPersonHideLayer : gameObject.layer;
             int show = gameObject.layer;
-            root = Node("View", transform, new Vector3(0f, -1f, 0f));     // at the feet, so a fall pivots on the ground
+            root = Node("View", interp, new Vector3(0f, -1f, 0f));     // at the feet, so a fall pivots on the ground
 
             // Legs hang from hip pivots, so they can swing when walking.
             legL = Node("HipL", root, new Vector3(-0.17f, 0.84f, 0f));
@@ -119,10 +121,11 @@ namespace ArenaRL
             // A curved streak at chest height that follows the sword's sweep (right to left across the attack cone) and fades
             // out early in recovery. It is only a picture: hits still use the game rule. Inner edge transparent, outer edge bright.
             var go = new GameObject("Slash");
-            go.transform.SetParent(transform, false);
+            go.transform.SetParent(interp, false);
             go.transform.localPosition = new Vector3(0f, 0.25f, 0f);
             go.transform.localRotation = Quaternion.Euler(0f, 0f, -10f);     // a slight diagonal cut
-            float rIn = 0.9f, rOut = f.config.attackRange * 0.95f, half = f.config.attackConeDegrees * 0.5f + 5f;
+            // Wider than the cone on purpose (D-021): the streak exaggerates the swing ([119]); the outer edge marks the 2 m hit range.
+            float rIn = 0.45f, rOut = f.config.attackRange + 0.1f, half = f.config.attackConeDegrees * 0.5f + 20f;
             var v = new Vector3[(SlashSeg + 1) * 2]; var tri = new int[SlashSeg * 6];
             for (int i = 0; i <= SlashSeg; i++)
             {
@@ -163,8 +166,9 @@ namespace ArenaRL
         void LateUpdate()
         {
             if (f == null || f.config == null) return;
+            interp.SetPositionAndRotation(f.RenderPosition, f.RenderRotation);
             var s = f.State;
-            float p = f.StateProgress, dt = Time.deltaTime, t = Time.time;
+            float p = f.RenderProgress, dt = Time.deltaTime, t = Time.time;
             float k = 1f - Mathf.Exp(-18f * dt);
             bool won = !f.IsDead && f.Opponent != null && f.Opponent.IsDead;
 
@@ -181,7 +185,7 @@ namespace ArenaRL
             if (knight) { UpdateKnight(s, p, dt, t, won); return; }
 
             // ---- walking: legs swing with the planar velocity (local frame), body bobs ----
-            Vector3 lv = transform.InverseTransformDirection(f.Velocity); lv.y = 0f;
+            Vector3 lv = interp.InverseTransformDirection(f.Velocity); lv.y = 0f;
             float speed = lv.magnitude;
             bool canWalk = (s == CombatState.Idle || s == CombatState.Blocking || s == CombatState.Windup || s == CombatState.Recovery) && !f.IsDead;
             float walk = canWalk ? Mathf.Clamp01(speed / 3f) : 0f;

@@ -4,8 +4,10 @@ using UnityEngine.Playables;
 
 namespace ArenaRL
 {
-    /// Knight skin (D-019): the CC0 Quaternius knight, animated from the Fighter's state with a PlayableGraph whose clip
+    /// Knight skin (D-019, D-021): the CC0 Quaternius knight, animated from the Fighter's state with a PlayableGraph whose clip
     /// times are set by code every frame. So the animation always matches the game timings exactly; it never drives the game.
+    /// The pack has one forward walk and one forward run, so other directions are made in code (D-021): the legs turn toward
+    /// the way the fighter moves while the upper body keeps facing forward, and walking backwards plays the cycle in reverse.
     public partial class FighterView
     {
         [Header("Knight skin (optional; empty = primitive character)")]
@@ -15,50 +17,52 @@ namespace ArenaRL
         public AnimationClip[] knightClips;          // set by the scene builder, so the clips are included in player builds
         [Tooltip("Knight height in metres (the collision capsule is 2 m).")]
         public float knightHeight = 1.95f;
-        [Tooltip("Sword length in metres. The hit rule (2 m range, 90° cone) decides hits, not the sword.")]
-        public float swordLength = 1.15f;
+        [Tooltip("Sword length in metres (D-021: long enough that the blade reaches about the 2 m hit range at full swing). The hit rule decides hits, not the sword.")]
+        public float swordLength = 1.5f;
         public Vector3 swordGripEuler = Vector3.zero;
+        [Tooltip("Heavy attack (D-021): extra sideways tilt of the upper body, so the same swing becomes a steep diagonal cut (proposed).")]
+        public float heavyTiltDegrees = 40f;
 
         // Phases of the Run_swordAttack clip, measured from the sword hand's speed (Editor/KnightImport report, 2026-11-30):
         // the hand rises until 0.24 s, swings fastest 0.24-0.354 s (peak 0.31 s), and is back at rest at 0.833 s.
+        // Light and heavy attacks both use it on the upper body; the heavy one adds a held raise, a diagonal tilt and a lunge.
         const float AtkWindEnd = 0.24f, AtkActiveEnd = 0.354f, AtkEnd = 0.833f;
-        // Heavy attack (D-020) uses swordAttackJump, measured the same way: the sword is raised overhead until 0.408 s,
-        // slams down fastest 0.408-0.583 s, and recovers until 1.167 s. It plays on the whole body (crouch and hop).
-        const float HvWindEnd = 0.408f, HvActiveEnd = 0.583f, HvEnd = 1.167f;
-        AnimationClipPlayable pHeavy;
-        float heavyW;
 
         bool knight;
-        Transform kModel, kUpperArmL, kLowerArmL, kPalmL, kShield;
-        SkinnedMeshRenderer kBody;
+        Transform kModel, kUpperArmL, kLowerArmL, kPalmL, kShield, kBodyBone, kHips, kAbdomen, kFootL, kFootR;
+        SkinnedMeshRenderer kSkin;
         Renderer kSwordR;
         Material[] kMats;
         Color[] kBaseColors;
         PlayableGraph graph;
         AnimationMixerPlayable baseMix;
         AnimationLayerMixerPlayable layers;
-        AnimationClipPlayable pIdle, pRun, pRoll, pDeath, pJump, pAttack;
-        float runTime, deadTime, attackW, rollW, blockW;
+        AnimationClipPlayable pIdle, pRun, pWalk, pRoll, pDeath, pJump, pAttack, pHeavy;
+        float deadTime, attackW, heavyW, rollW, blockW, gaitPhase, legYaw, rollTime;
         Quaternion kYaw = Quaternion.identity;
+
+        // Measured from the clips at start-up (BuildKnight), not guessed: how far one loop of the walk and the run carries the
+        // body, and the part of the roll where the hips are low (the tumble). The values here are only fallbacks.
+        float runCycleMeters = 3.3f, walkCycleMeters = 1.6f, rollStart = 0.15f, rollEnd = 0.8f;
 
         void BuildKnight()
         {
             knight = true;
             int hide = firstPersonHideLayer >= 0 ? firstPersonHideLayer : gameObject.layer;
             int show = gameObject.layer;
-            root = Node("View", transform, new Vector3(0f, -1f, 0f));   // feet
+            root = Node("View", interp, new Vector3(0f, -1f, 0f));   // feet
 
             var go = Instantiate(knightModel, root, false);
             go.name = "Knight";
             kModel = go.transform;
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
-            kBody = go.GetComponentInChildren<SkinnedMeshRenderer>(true);
-            kBody.updateWhenOffscreen = true;
-            kBody.gameObject.layer = hide;
-            float h = Mathf.Max(0.01f, kBody.bounds.size.y);           // bind pose height
+            kSkin = go.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            kSkin.updateWhenOffscreen = true;
+            kSkin.gameObject.layer = hide;
+            float h = Mathf.Max(0.01f, kSkin.bounds.size.y);           // bind pose height
             kModel.localScale = Vector3.one * (knightHeight / h);
 
-            kMats = kBody.materials;                                    // per-fighter copies, so team colours can differ
+            kMats = kSkin.materials;                                    // per-fighter copies, so team colours can differ
             kBaseColors = new Color[kMats.Length];
             for (int i = 0; i < kMats.Length; i++)
             {
@@ -69,6 +73,9 @@ namespace ArenaRL
             Transform Bone(string n) { foreach (var t in go.GetComponentsInChildren<Transform>(true)) if (t.name == n) return t; return null; }
             var palmR = Bone("Palm.R");
             kPalmL = Bone("Palm.L"); kUpperArmL = Bone("UpperArm.L"); kLowerArmL = Bone("LowerArm.L");
+            // In this rig the legs hang from Body (not Hips) and the feet are separate IK bones under the root.
+            kBodyBone = Bone("Body"); kHips = Bone("Hips"); kAbdomen = Bone("Abdomen");
+            kFootL = Bone("Foot.L"); kFootR = Bone("Foot.R");
 
             // ---- helmet: parented to the Head bone (pack instructions: "Helmets should be parented to the Head bone"). The helmet mesh sits
             // at the origin, so in the rest pose its bounds centre is moved to the middle of the head bone (Head -> Head_end). ----
@@ -86,30 +93,34 @@ namespace ArenaRL
                 foreach (var r in hm.GetComponentsInChildren<Renderer>(true)) r.gameObject.layer = hide;
             }
 
-            // ---- animation graph: base layer (idle / run / roll / death / victory jump) + upper-body attack layer ----
+            var clips = KnightClips();
+
+            // ---- animation graph: base layer (idle / run / walk / roll / death / victory jump) + upper-body light and heavy layers ----
             var anim = go.GetComponent<Animator>(); if (anim == null) anim = go.AddComponent<Animator>();
             anim.runtimeAnimatorController = null;
             anim.applyRootMotion = false;
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             graph = PlayableGraph.Create(name + "_Knight");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            var clips = KnightClips();
-            baseMix = AnimationMixerPlayable.Create(graph, 5);
+            baseMix = AnimationMixerPlayable.Create(graph, 6);
             pIdle = Clip(clips, "Idle_swordRight", baseMix, 0);
             pRun = Clip(clips, "Run_swordRight", baseMix, 1);
             pRoll = Clip(clips, "Roll_sword", baseMix, 2);
             pDeath = Clip(clips, "Death", baseMix, 3);
             pJump = Clip(clips, "Jump", baseMix, 4);
+            pWalk = Clip(clips, "Walking", baseMix, 5);
             layers = AnimationLayerMixerPlayable.Create(graph, 3);
             graph.Connect(baseMix, 0, layers, 0);
-            pAttack = AnimationClipPlayable.Create(graph, Find(clips, "Run_swordAttack"));
+            pAttack = AnimationClipPlayable.Create(graph, Find(clips, "Run_swordAttack") ?? new AnimationClip());
             pAttack.SetSpeed(0);
             graph.Connect(pAttack, 0, layers, 1);
-            pHeavy = AnimationClipPlayable.Create(graph, Find(clips, "swordAttackJump"));
+            pHeavy = AnimationClipPlayable.Create(graph, Find(clips, "Run_swordAttack") ?? new AnimationClip());
             pHeavy.SetSpeed(0);
-            graph.Connect(pHeavy, 0, layers, 2);                         // layer 2 has no mask: whole body
+            graph.Connect(pHeavy, 0, layers, 2);
             layers.SetInputWeight(0, 1f);
-            layers.SetLayerMaskFromAvatarMask(1, UpperBodyMask(go.transform));
+            var upperMask = UpperBodyMask(go.transform);
+            layers.SetLayerMaskFromAvatarMask(1, upperMask);
+            layers.SetLayerMaskFromAvatarMask(2, upperMask);          // legs keep walking or standing; no jump (D-021)
             var output = AnimationPlayableOutput.Create(graph, "Out", anim);
             output.SetSourcePlayable(layers);
 
@@ -141,7 +152,49 @@ namespace ArenaRL
                 slashR.transform.localRotation = Quaternion.Euler(0f, 0f, 18f);
             }
             all = root.GetComponentsInChildren<Renderer>(true);
+            MeasureClips(go, clips);                                    // after the sword grip was set from the rest pose
+            if (teamColor.b > teamColor.r) Debug.Log($"[ArenaRL] knight clips measured: run cycle {runCycleMeters:0.00} m, walk cycle {walkCycleMeters:0.00} m, roll tumble {rollStart:0.000}-{rollEnd:0.000} s");
             graph.Evaluate(0f);
+        }
+
+        void MeasureClips(GameObject go, AnimationClip[] clips)
+        {
+            runCycleMeters = CycleMeters(Find(clips, "Run_swordRight"), runCycleMeters, go);
+            walkCycleMeters = CycleMeters(Find(clips, "Walking"), walkCycleMeters, go);
+            var roll = Find(clips, "Roll_sword");
+            if (roll == null || roll.length <= 0f || kHips == null) return;
+            const int N = 50;
+            var y = new float[N + 1];
+            for (int i = 0; i <= N; i++) { roll.SampleAnimation(go, roll.length * i / N); y[i] = kHips.position.y - kModel.position.y; }
+            float stand = Mathf.Max(y[0], y[N]), low = stand * 0.75f;
+            int first = -1, last = -1;
+            for (int i = 0; i <= N; i++) if (y[i] < low) { if (first < 0) first = i; last = i; }
+            if (first < 0) return;
+            rollStart = roll.length * Mathf.Max(0, first - 2) / N;      // a little of the dip into the roll
+            rollEnd = roll.length * Mathf.Min(N, last + 1) / N;
+        }
+
+        /// How far the body travels in one loop of an in-place cycle: the planted (lower) foot slides backwards at the body's
+        /// speed, so its horizontal movement is summed over the loop. Playback then follows the real speed, so feet do not slide.
+        float CycleMeters(AnimationClip c, float fallback, GameObject go)
+        {
+            if (c == null || c.length <= 0f || kFootL == null || kFootR == null) return fallback;
+            const int N = 48;
+            float dist = 0f;
+            Vector3 pl = Vector3.zero, pr = Vector3.zero;
+            for (int i = 0; i <= N; i++)
+            {
+                c.SampleAnimation(go, c.length * i / N);
+                Vector3 l = kFootL.position - kModel.position, r = kFootR.position - kModel.position;
+                if (i > 0)
+                {
+                    Vector3 d = l.y < r.y ? l - pl : r - pr;
+                    d.y = 0f;
+                    dist += d.magnitude;
+                }
+                pl = l; pr = r;
+            }
+            return dist > 0.2f ? dist : fallback;
         }
 
         void PlaceSword(Transform sw, Transform palm)
@@ -180,18 +233,18 @@ namespace ArenaRL
 
         AnimationClipPlayable Clip(AnimationClip[] clips, string n, AnimationMixerPlayable mix, int port)
         {
-            var p = AnimationClipPlayable.Create(graph, Find(clips, n));
+            var p = AnimationClipPlayable.Create(graph, Find(clips, n) ?? new AnimationClip());
             p.SetSpeed(0);
             p.SetApplyFootIK(false);
             graph.Connect(p, 0, mix, port);
             return p;
         }
 
-        AnimationClip Find(AnimationClip[] clips, string n)
+        static AnimationClip Find(AnimationClip[] clips, string n)
         {
             foreach (var c in clips) if (c != null && c.name == n) return c;
             Debug.LogWarning("[ArenaRL] knight clip missing: " + n);
-            return new AnimationClip();
+            return null;
         }
 
         static AvatarMask UpperBodyMask(Transform animRoot)
@@ -215,45 +268,83 @@ namespace ArenaRL
             return p;
         }
 
+        static float Len(AnimationClipPlayable p) { var c = p.GetAnimationClip(); return c != null ? c.length : 1f; }
+
+        /// Clip time for an attack phase: wind-up, active and recovery map onto the clip's own measured phases.
+        static float AttackTime(CombatState s, float p, float windShape) =>
+            s == CombatState.Windup ? Mathf.Lerp(0f, AtkWindEnd, windShape)
+          : s == CombatState.Active ? Mathf.Lerp(AtkWindEnd, AtkActiveEnd, p)
+          : s == CombatState.Recovery ? Mathf.Lerp(AtkActiveEnd, AtkEnd, p) : AtkEnd;
+
         void UpdateKnight(CombatState s, float p, float dt, float t, bool won)
         {
-            Vector3 lv = transform.InverseTransformDirection(f.Velocity); lv.y = 0f;
+            Vector3 lv = interp.InverseTransformDirection(f.Velocity); lv.y = 0f;
             float speed = lv.magnitude;
             bool dead = f.IsDead, dodge = s == CombatState.Dodging, attack = s == CombatState.Windup || s == CombatState.Active || s == CombatState.Recovery;
+            bool heavy = f.AttackIsHeavy && attack;
             float k = 1f - Mathf.Exp(-14f * dt);
 
-            // Base layer weights.
+            // ---- locomotion: walk below about 1.6 m/s, run above about 3 m/s (thresholds proposed); playback speed follows
+            // the measured stride, and the legs turn toward the direction of travel (backwards = the cycle in reverse) ----
             deadTime = dead ? deadTime + dt : 0f;
-            rollW = Mathf.MoveTowards(rollW, dodge ? 1f : 0f, dt * 12f);
-            float run = dead || won ? 0f : Mathf.Clamp01(speed / 3f) * (1f - rollW);
+            rollW = Mathf.MoveTowards(rollW, dodge ? 1f : 0f, dt * (dodge ? 25f : 10f));
+            float loco = dead || won || dodge ? 0f : Mathf.Clamp01(speed / 0.8f);
+            float runMix = Mathf.Clamp01((speed - 1.6f) / 1.4f);
+            bool moving = speed > 0.15f && loco > 0f;
+            float ang = moving ? Mathf.Atan2(lv.x, lv.z) * Mathf.Rad2Deg : 0f;
+            bool backward = moving && Mathf.Abs(ang) > 100f;
+            float legTarget = moving ? Mathf.Clamp(backward ? Mathf.DeltaAngle(0f, ang - 180f) : ang, -80f, 80f) * loco : 0f;
+            legYaw = Mathf.LerpAngle(legYaw, legTarget, k);
+            float cycle = Mathf.Max(0.1f, Mathf.Lerp(walkCycleMeters, runCycleMeters, runMix));
+            gaitPhase = Mathf.Repeat(gaitPhase + (backward ? -1f : 1f) * speed * dt / cycle, 1f);
+
+            float run = loco * runMix * (1f - rollW), walk = loco * (1f - runMix) * (1f - rollW);
             float jump = won ? 1f : 0f, death = dead ? 1f : 0f;
-            float idle = Mathf.Max(0f, 1f - run - rollW - jump - death);
-            if (dead) { idle = 0f; run = 0f; }
+            float idle = Mathf.Max(0f, 1f - run - walk - rollW - jump - death);
+            if (dead) { idle = run = walk = 0f; }
             baseMix.SetInputWeight(0, idle); baseMix.SetInputWeight(1, run); baseMix.SetInputWeight(2, dead ? 0f : rollW);
-            baseMix.SetInputWeight(3, death); baseMix.SetInputWeight(4, dead ? 0f : jump);
+            baseMix.SetInputWeight(3, death); baseMix.SetInputWeight(4, dead ? 0f : jump); baseMix.SetInputWeight(5, walk);
 
-            runTime += dt * Mathf.Max(speed, 0.5f) / 4f;
-            pIdle.SetTime(Mathf.Repeat(t, pIdle.GetAnimationClip().length));
-            pRun.SetTime(Mathf.Repeat(runTime * pRun.GetAnimationClip().length * 1.6f, pRun.GetAnimationClip().length));
-            pRoll.SetTime(dodge ? p * pRoll.GetAnimationClip().length : 0f);       // the whole roll fits the 0.25 s dodge
-            pDeath.SetTime(Mathf.Min(deadTime * 1.2f, pDeath.GetAnimationClip().length));
-            pJump.SetTime(Mathf.Repeat(t, pJump.GetAnimationClip().length));
+            pIdle.SetTime(Mathf.Repeat(t, Len(pIdle)));
+            pRun.SetTime(gaitPhase * Len(pRun));
+            pWalk.SetTime(gaitPhase * Len(pWalk));
+            // Dodge (0.25 s): only the tumble part of the roll clip is played, then it runs on briefly while it fades out.
+            rollTime = dodge ? Mathf.Lerp(rollStart, rollEnd, p) : Mathf.Min(rollTime + dt, Len(pRoll));
+            pRoll.SetTime(rollTime);
+            pDeath.SetTime(Mathf.Min(deadTime * 1.2f, Len(pDeath)));
+            pJump.SetTime(Mathf.Repeat(t, Len(pJump)));
 
-            // Attack layer: clip phases mapped onto wind-up / active / recovery.
-            float ct = s == CombatState.Windup ? Mathf.Lerp(0f, AtkWindEnd, p)
-                     : s == CombatState.Active ? Mathf.Lerp(AtkWindEnd, AtkActiveEnd, p)
-                     : s == CombatState.Recovery ? Mathf.Lerp(AtkActiveEnd, AtkEnd, p) : AtkEnd;
-            pAttack.SetTime(ct);
-            bool heavy = f.AttackIsHeavy;
-            attackW = attack && !heavy && !dead ? 1f : Mathf.MoveTowards(attackW, 0f, dt * 8f);
+            // ---- attacks: both on the upper body. Weights ease in over about 0.06 s instead of popping. ----
+            pAttack.SetTime(AttackTime(s, p, p));
+            attackW = Mathf.MoveTowards(attackW, attack && !f.AttackIsHeavy && !dead ? 1f : 0f, dt * 16f);
             layers.SetInputWeight(1, attackW);
-            float ht = s == CombatState.Windup ? Mathf.Lerp(0f, HvWindEnd, p)
-                     : s == CombatState.Active ? Mathf.Lerp(HvWindEnd, HvActiveEnd, p)
-                     : s == CombatState.Recovery ? Mathf.Lerp(HvActiveEnd, HvEnd, p) : HvEnd;
-            if (heavy) pHeavy.SetTime(ht);
-            heavyW = attack && heavy && !dead ? 1f : Mathf.MoveTowards(heavyW, 0f, dt * 8f);
+            // Heavy wind-up: the sword goes up fast and is held there (ease-out), so the long wind-up reads as "charging".
+            if (heavy) pHeavy.SetTime(AttackTime(s, p, Mathf.Sin(p * Mathf.PI * 0.5f)));
+            heavyW = Mathf.MoveTowards(heavyW, heavy && !dead ? 1f : 0f, dt * 16f);
             layers.SetInputWeight(2, heavyW);
             graph.Evaluate(0f);
+
+            // ---- after the clips: directional legs (turn Body and the IK feet, turn Hips back so the upper body faces forward) ----
+            if (kBodyBone != null && Mathf.Abs(legYaw) > 0.5f)
+            {
+                Quaternion q = Quaternion.AngleAxis(legYaw, interp.up);
+                Vector3 pivot = kBodyBone.position;
+                kBodyBone.rotation = q * kBodyBone.rotation;
+                if (kHips != null) kHips.rotation = Quaternion.Inverse(q) * kHips.rotation;
+                foreach (var foot in new[] { kFootL, kFootR })
+                {
+                    if (foot == null) continue;
+                    foot.position = pivot + q * (foot.position - pivot);
+                    foot.rotation = q * foot.rotation;
+                }
+            }
+
+            // Heavy pose: upper body tilted sideways (diagonal cut), a lean back in the wind-up and a lunge in the swing.
+            float hp = !heavy ? 0f : s == CombatState.Windup ? Mathf.SmoothStep(0f, 1f, p / 0.5f) : s == CombatState.Active ? 1f : 1f - p;
+            if (kAbdomen != null && hp > 0f)
+                kAbdomen.rotation = Quaternion.AngleAxis(-heavyTiltDegrees * hp, interp.forward) * kAbdomen.rotation;
+            float lunge = !heavy ? 0f : s == CombatState.Windup ? -0.08f * hp : s == CombatState.Active ? 0.3f * p : 0.3f * (1f - p);
+            float crouch = !heavy ? 0f : s == CombatState.Active ? 0.1f : s == CombatState.Recovery ? 0.1f * (1f - p) : 0.04f * hp;
 
             // Dodge: the model faces the dash direction while rolling (visual only; the fighter keeps its facing).
             Quaternion yawTarget = dodge && speed > 0.1f ? Quaternion.LookRotation(lv / speed) : Quaternion.identity;
@@ -265,14 +356,14 @@ namespace ArenaRL
             blockW = Mathf.MoveTowards(blockW, block ? 1f : 0f, dt * 14f);
             if (blockW > 0f && kUpperArmL != null && kLowerArmL != null && kPalmL != null)
             {
-                Vector3 guard = transform.TransformPoint(new Vector3(-0.05f, 0.35f, 0.55f));
+                Vector3 guard = interp.TransformPoint(new Vector3(-0.05f, 0.35f, 0.55f));
                 Aim(kUpperArmL, kLowerArmL, guard, blockW);
                 Aim(kLowerArmL, kPalmL, guard, blockW);
             }
             if (kPalmL != null)
             {
-                Quaternion side = transform.rotation * Quaternion.Euler(0f, -80f, 0f), front = transform.rotation;
-                kShield.position = kPalmL.position + transform.rotation * Vector3.Lerp(new Vector3(-0.08f, 0f, 0f), new Vector3(0f, 0f, 0.12f), blockW);
+                Quaternion side = interp.rotation * Quaternion.Euler(0f, -80f, 0f), front = interp.rotation;
+                kShield.position = kPalmL.position + interp.rotation * Vector3.Lerp(new Vector3(-0.08f, 0f, 0f), new Vector3(0f, 0f, 0.12f), blockW);
                 kShield.rotation = Quaternion.Slerp(side, front, blockW);
             }
 
@@ -280,7 +371,7 @@ namespace ArenaRL
             Quaternion lean = Quaternion.identity;
             if (recoil > 0f && !dead) lean = Quaternion.FromToRotation(Vector3.up, (Vector3.up + recoilDir * 0.35f * recoil).normalized);
             root.localRotation = Quaternion.Slerp(root.localRotation, lean, k);
-            root.localPosition = new Vector3(0f, -1f, 0f) + recoilDir * 0.12f * recoil;
+            root.localPosition = new Vector3(0f, -1f - crouch, lunge) + recoilDir * 0.12f * recoil;
 
             // Colours: armour in team colour; glow builds in wind-up and peaks in active; darker in recovery; white flash on hit.
             Color team = teamColor, glow = Color.black;
@@ -318,7 +409,12 @@ namespace ArenaRL
             {
                 bool on = !dead && (s == CombatState.Active || (s == CombatState.Recovery && p < 0.5f));
                 slashR.enabled = on;
-                if (on) UpdateSlash(s == CombatState.Active ? Mathf.Clamp01(0.15f + p) : 1f, s == CombatState.Active ? 1f : 1f - p / 0.5f);
+                if (on)
+                {
+                    // Heavy cut: a steeper streak to match the tilted swing.
+                    slashR.transform.localRotation = Quaternion.Euler(0f, 0f, f.AttackIsHeavy ? 18f + heavyTiltDegrees : 18f);
+                    UpdateSlash(s == CombatState.Active ? Mathf.Clamp01(0.15f + p) : 1f, s == CombatState.Active ? 1f : 1f - p / 0.5f);
+                }
             }
         }
 

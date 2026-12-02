@@ -1,13 +1,13 @@
 using UnityEngine;
-using UnityEngine.Rendering.Universal;
 
 namespace ArenaRL
 {
-    /// Cameras for humans only (docs/game-plan.md §2). Nothing here touches game logic or what any brain observes.
-    ///   Overview: high view that keeps both fighters in frame (AI vs AI default, menu backdrop).
-    ///   Third-person: behind a fighter. Lock-on looks past it at the opponent; free follows the fighter's facing.
+    /// Cameras for humans only (docs/game-plan.md §2, D-021). Nothing here touches game logic or what any brain observes.
+    ///   Player vs AI: mouse look, no lock-on. The mouse turns the camera and the player's fighter faces where it looks
+    ///   (PlayerBrain.AimYaw). C switches third / first person, the wheel zooms.
+    ///   AI vs AI: overview that keeps both fighters in frame (0), or behind fighter 1 / 2 looking at the opponent (1 / 2).
     ///   First-person: at head height; the fighter's own head and body are hidden from that camera.
-    /// Player vs player: two cameras, left and right half of the screen, both lock-on, no mouse.
+    /// Fighters are followed at their interpolated render pose ([121], [122]), so the camera does not judder with the 50 Hz physics.
     public class CameraRig : MonoBehaviour
     {
         public MatchManager match;
@@ -19,36 +19,29 @@ namespace ArenaRL
         public float followHeight = 1.0f;      // pivot above the fighter's centre
         public float followPitch = 20f;
         public float shoulderOffset = 0.9f;    // camera sits right of the fighter, so the fighter does not hide the opponent
+        [Header("Mouse look, Player vs AI (proposed)")]
+        [Tooltip("Degrees per unit of the Input Manager's Mouse X / Y axis (0.1 per pixel by default).")]
+        public float mouseSensitivity = 2f;
+        public bool invertY;
         [Header("Overview (proposed)")]
         public float overviewPitch = 52f;
 
-        class View
-        {
-            public Camera cam;
-            public int target = -1;            // -1 overview, 0 fighter A, 1 fighter B
-            public CameraView kind = CameraView.ThirdPerson;
-            public bool lockOn = true;
-            public float yawOff, pitchOff, zoom = 1f, overviewYaw;
-            public float yawSmooth; public bool hasYaw;
-        }
-
-        View vA, vB;
+        Camera cam;
         ArenaUI menu;
-        float shake;
+        int target = -1;                       // -1 overview, 0 fighter A, 1 fighter B
+        CameraView kind = CameraView.ThirdPerson;
+        float yawOff, pitchOff, zoom = 1f, overviewYaw, yawSmooth;
+        bool hasYaw, wasRunning;
+        float aimYaw, aimPitch;                // Player vs AI mouse look
+        float shake, shakeT;
+        Vector3 shakeDir = Vector3.up;
         Vector3 lastMouse;
         int fullMask;
 
         void Awake()
         {
-            var main = GetComponent<Camera>();
-            fullMask = main.cullingMask;
-            vA = new View { cam = main };
-            var go = new GameObject("Camera_B");
-            var camB = go.AddComponent<Camera>();
-            camB.CopyFrom(main);
-            camB.enabled = false;
-            camB.GetUniversalAdditionalCameraData().renderPostProcessing = true;   // split-screen half gets the same look
-            vB = new View { cam = camB, target = 1 };
+            cam = GetComponent<Camera>();
+            fullMask = cam.cullingMask;
         }
 
         void Start()
@@ -57,151 +50,176 @@ namespace ArenaRL
             menu = match != null ? match.GetComponent<ArenaUI>() : null;
         }
 
+        bool PlayerMode => match.Setup != null && match.Setup.mode == GameMode.PvAI && !match.InMenu;
+
         void Configure(GameSetup s)
         {
-            vA.hasYaw = vB.hasYaw = false;
-            vA.yawOff = vA.pitchOff = 0f; vA.zoom = 1f; vA.lockOn = true;
-            vB.yawOff = vB.pitchOff = 0f; vB.zoom = 1f; vB.lockOn = true;
-            switch (s.mode)
-            {
-                case GameMode.PvP:
-                    vA.target = 0; vB.target = 1; vA.kind = vB.kind = s.view;
-                    vA.cam.rect = new Rect(0f, 0f, 0.5f, 1f);
-                    vB.cam.rect = new Rect(0.5f, 0f, 0.5f, 1f);
-                    vB.cam.enabled = true;
-                    break;
-                case GameMode.PvAI:
-                    vA.target = s.playerSide; vA.kind = s.view;
-                    Single();
-                    break;
-                default:
-                    vA.target = -1; vA.kind = CameraView.ThirdPerson;
-                    Single();
-                    break;
-            }
+            hasYaw = false; yawOff = pitchOff = 0f; zoom = 1f; wasRunning = false; side = false;
+            if (s.mode == GameMode.PvAI) { target = s.playerSide; kind = s.view; }
+            else { target = -1; kind = CameraView.ThirdPerson; }
         }
 
-        /// For tools (AutoShot): follow a fighter (-1 = overview) with the main camera.
-        public void Follow(int target, CameraView kind) { vA.target = target; vA.kind = kind; vA.hasYaw = false; }
+        /// For tools (AutoShot): follow a fighter (-1 = overview) with the camera.
+        public void Follow(int t, CameraView k) { target = t; kind = k; hasYaw = false; side = false; }
 
-        void Single()
-        {
-            vA.cam.rect = new Rect(0f, 0f, 1f, 1f);
-            vB.cam.enabled = false;
-        }
+        /// For tools (AutoShot): a side view of one fighter, so its pose is not hidden behind the other one.
+        public void Side(int t) { target = t; kind = CameraView.ThirdPerson; side = true; }
+        bool side;
 
         void LateUpdate()
         {
             if (match == null || match.fighterA == null) return;
             float dt = Time.unscaledDeltaTime;
-            if (match.InMenu) { vA.target = -1; Single(); vA.overviewYaw += dt * 4f; }   // slow orbit behind the menu
-            else HandleInput();
+            bool paused = menu != null && menu.Paused;
 
-            Place(vA, dt);
-            if (vB.cam.enabled) Place(vB, dt);
+            if (match.InMenu) { target = -1; overviewYaw += dt * 4f; Unlock(); }   // slow orbit behind the menu
+            else if (PlayerMode) PlayerLook(paused);
+            else { Unlock(); if (!paused) SpectatorInput(); }
 
-            // Screen shake after hits (visual only), decays in about a quarter second.
+            Place(dt);
+
+            // Screen shake after hits (visual only): a damped swing along the hit direction instead of random jitter ([118]).
             if (shake > 0f)
             {
+                shakeT += dt;
                 float a = shake * shake;
-                vA.cam.transform.position += Random.insideUnitSphere * a * 0.6f;
-                if (vB.cam.enabled) vB.cam.transform.position += Random.insideUnitSphere * a * 0.6f;
+                cam.transform.position += shakeDir * (a * 0.45f * Mathf.Cos(shakeT * Mathf.PI * 2f * 14f));
                 shake = Mathf.MoveTowards(shake, 0f, dt * 2.5f);
             }
         }
 
-        /// Called by ArenaEffects on hits and knock-outs.
-        public void AddShake(float amount) => shake = Mathf.Clamp01(Mathf.Max(shake, amount * 2f));
-
-        void HandleInput()
+        /// Called by ArenaEffects on hits (direction = the way the blow travels) and knock-outs (straight down).
+        public void AddShake(float amount, Vector3 direction)
         {
-            var mode = match.Setup != null ? match.Setup.mode : GameMode.PvAI;
-            bool paused = menu != null && menu.Paused;
-            if (mode == GameMode.PvP || paused) { lastMouse = Input.mousePosition; return; }
+            shake = Mathf.Clamp01(Mathf.Max(shake, amount * 2f));
+            shakeDir = direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.up;
+            shakeT = 0f;
+        }
 
-            if (mode == GameMode.PvAI)
+        void PlayerLook(bool paused)
+        {
+            var f = target == 0 ? match.fighterA : match.fighterB;
+            var pb = match.PlayerBrainOf(target);
+            // A new match starts looking the way the player's fighter was spawned.
+            if (match.Running && !wasRunning) { aimYaw = f.transform.eulerAngles.y; aimPitch = 0f; }
+            wasRunning = match.Running;
+
+            bool look = !paused && !match.SetOver;
+            Cursor.lockState = look ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !look;
+            if (look)
             {
-                if (Input.GetKeyDown(KeyCode.Tab))
-                {
-                    vA.lockOn = !vA.lockOn;
-                    var pb = match.PlayerBrainOf(vA.target);
-                    if (pb != null) pb.autoFace = vA.lockOn;      // free camera = the player turns with Q/E
-                }
-                if (Input.GetKeyDown(KeyCode.C)) vA.kind = vA.kind == CameraView.ThirdPerson ? CameraView.FirstPerson : CameraView.ThirdPerson;
+                aimYaw = Mathf.Repeat(aimYaw + Input.GetAxisRaw("Mouse X") * mouseSensitivity, 360f);
+                float dy = Input.GetAxisRaw("Mouse Y") * mouseSensitivity * (invertY ? 1f : -1f);
+                aimPitch = Mathf.Clamp(aimPitch + dy, -30f, 45f);
+                float wheel = Input.mouseScrollDelta.y;
+                if (wheel != 0f) zoom = Mathf.Clamp(zoom * (1f - wheel * 0.1f), 0.5f, 2f);
+                if (Input.GetKeyDown(KeyCode.C)) kind = kind == CameraView.ThirdPerson ? CameraView.FirstPerson : CameraView.ThirdPerson;
             }
-            else
+            if (pb != null)
             {
-                if (Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0)) vA.target = -1;
-                if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) { vA.target = 0; vA.hasYaw = false; }
-                if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) { vA.target = 1; vA.hasYaw = false; }
-                if (Input.GetKeyDown(KeyCode.C) && vA.target >= 0) vA.kind = vA.kind == CameraView.ThirdPerson ? CameraView.FirstPerson : CameraView.ThirdPerson;
+                pb.autoFace = false;
+                if (match.Running) pb.AimYaw = aimYaw;
+                if (look) pb.Latch();
             }
+        }
+
+        static void Unlock()
+        {
+            if (Cursor.lockState != CursorLockMode.None) Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+
+        void SpectatorInput()
+        {
+            if (Input.GetKeyDown(KeyCode.Alpha0) || Input.GetKeyDown(KeyCode.Keypad0)) target = -1;
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1)) { target = 0; hasYaw = false; }
+            if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2)) { target = 1; hasYaw = false; }
+            if (Input.GetKeyDown(KeyCode.C) && target >= 0) kind = kind == CameraView.ThirdPerson ? CameraView.FirstPerson : CameraView.ThirdPerson;
 
             // Right mouse: orbit (overview keeps the angle; follow cameras spring back when released). Wheel: zoom.
             Vector3 m = Input.mousePosition, d = m - lastMouse; lastMouse = m;
             bool drag = Input.GetMouseButton(1) && !Input.GetMouseButtonDown(1);
             if (drag)
             {
-                if (vA.target < 0) vA.overviewYaw += d.x * 0.25f;
-                else vA.yawOff += d.x * 0.25f;
-                vA.pitchOff = Mathf.Clamp(vA.pitchOff - d.y * 0.2f, -30f, 60f);
+                if (target < 0) overviewYaw += d.x * 0.25f;
+                else yawOff += d.x * 0.25f;
+                pitchOff = Mathf.Clamp(pitchOff - d.y * 0.2f, -30f, 60f);
             }
-            else if (vA.target >= 0)
+            else if (target >= 0)
             {
                 float k = 1f - Mathf.Exp(-4f * Time.unscaledDeltaTime);
-                vA.yawOff = Mathf.Lerp(vA.yawOff, 0f, k);
-                vA.pitchOff = Mathf.Lerp(vA.pitchOff, 0f, k);
+                yawOff = Mathf.Lerp(yawOff, 0f, k);
+                pitchOff = Mathf.Lerp(pitchOff, 0f, k);
             }
             float wheel = Input.mouseScrollDelta.y;
-            if (wheel != 0f) vA.zoom = Mathf.Clamp(vA.zoom * (1f - wheel * 0.1f), 0.5f, 2f);
+            if (wheel != 0f) zoom = Mathf.Clamp(zoom * (1f - wheel * 0.1f), 0.5f, 2f);
         }
 
-        void Place(View v, float dt)
+        void Place(float dt)
         {
-            var cam = v.cam;
             float k = 1f - Mathf.Exp(-10f * dt);
-            if (v.target < 0)
+            if (target < 0)
             {
                 cam.cullingMask = fullMask;
                 cam.fieldOfView = 60f;
-                Vector3 a = match.fighterA.transform.position, b = match.fighterB.transform.position;
+                Vector3 a = match.fighterA.RenderPosition, b = match.fighterB.RenderPosition;
                 Vector3 look = (a + b) * 0.25f; look.y = 0f;                    // halfway between the fighters' midpoint and the centre
                 float sep = Vector3.Distance(a, b);
-                float dist = Mathf.Clamp((9f + sep * 0.8f) * v.zoom, 6f, 26f);
-                float pitch = Mathf.Clamp(overviewPitch + v.pitchOff, 20f, 85f);
-                Vector3 pos = look + Quaternion.Euler(pitch, v.overviewYaw, 0f) * new Vector3(0f, 0f, -dist);
+                float dist = Mathf.Clamp((9f + sep * 0.8f) * zoom, 6f, 26f);
+                float pitch = Mathf.Clamp(overviewPitch + pitchOff, 20f, 85f);
+                Vector3 pos = look + Quaternion.Euler(pitch, overviewYaw, 0f) * new Vector3(0f, 0f, -dist);
                 cam.transform.position = Vector3.Lerp(cam.transform.position, pos, k);
                 cam.transform.rotation = Quaternion.LookRotation(look - cam.transform.position);
                 return;
             }
 
-            var f = v.target == 0 ? match.fighterA : match.fighterB;
-            var o = f.Opponent != null ? f.Opponent : (v.target == 0 ? match.fighterB : match.fighterA);
-            int hide = v.target == 0 ? hideLayerA : hideLayerB;
+            var f = target == 0 ? match.fighterA : match.fighterB;
+            var o = f.Opponent != null ? f.Opponent : (target == 0 ? match.fighterB : match.fighterA);
+            int hide = target == 0 ? hideLayerA : hideLayerB;
+            Vector3 fp = f.RenderPosition;
+            bool mouse = PlayerMode;
 
-            if (v.kind == CameraView.FirstPerson)
+            if (kind == CameraView.FirstPerson)
             {
                 cam.cullingMask = hide >= 0 ? fullMask & ~(1 << hide) : fullMask;
                 cam.fieldOfView = 75f;
-                cam.transform.position = f.transform.position + Vector3.up * 0.82f + f.transform.forward * 0.15f;
-                cam.transform.rotation = Quaternion.Euler(5f + v.pitchOff, f.transform.eulerAngles.y + v.yawOff, 0f);
+                float yawFp = mouse ? aimYaw : f.RenderRotation.eulerAngles.y + yawOff;
+                float pitchFp = mouse ? aimPitch : 5f + pitchOff;
+                cam.transform.position = fp + Vector3.up * 0.82f + Quaternion.Euler(0f, yawFp, 0f) * Vector3.forward * 0.15f;
+                cam.transform.rotation = Quaternion.Euler(pitchFp, yawFp, 0f);
                 return;
             }
 
             cam.cullingMask = fullMask;
             cam.fieldOfView = 60f;
-            Vector3 toOpp = o.transform.position - f.transform.position; toOpp.y = 0f;
-            float baseYaw = v.lockOn && toOpp.sqrMagnitude > 0.09f
-                ? Quaternion.LookRotation(toOpp).eulerAngles.y
-                : (v.lockOn && v.hasYaw ? v.yawSmooth : f.transform.eulerAngles.y);
-            v.yawSmooth = v.hasYaw ? Mathf.LerpAngle(v.yawSmooth, baseYaw, k) : baseYaw;
-            v.hasYaw = true;
+            Vector3 pivot = fp + Vector3.up * followHeight;
+            if (side)
+            {
+                Vector3 r = f.RenderRotation * Vector3.right;
+                cam.transform.position = fp + r * 4.5f + Vector3.up * 0.4f;
+                cam.transform.rotation = Quaternion.LookRotation(fp + Vector3.up * 0.1f - cam.transform.position);
+                return;
+            }
+            if (mouse)
+            {
+                // Over the shoulder; the screen centre looks where the fighter will face.
+                var r = Quaternion.Euler(followPitch * 0.5f + aimPitch, aimYaw, 0f);
+                cam.transform.position = pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom);
+                cam.transform.rotation = r;
+                return;
+            }
 
-            float yaw = v.yawSmooth + v.yawOff;
-            float pitchDeg = Mathf.Clamp(followPitch + v.pitchOff, -10f, 75f);
-            Vector3 pivot = f.transform.position + Vector3.up * followHeight;
+            // AI vs AI follow camera: looks past the fighter at the opponent.
+            Vector3 toOpp = o.RenderPosition - fp; toOpp.y = 0f;
+            float baseYaw = toOpp.sqrMagnitude > 0.09f ? Quaternion.LookRotation(toOpp).eulerAngles.y : (hasYaw ? yawSmooth : f.RenderRotation.eulerAngles.y);
+            yawSmooth = hasYaw ? Mathf.LerpAngle(yawSmooth, baseYaw, k) : baseYaw;
+            hasYaw = true;
+
+            float yaw = yawSmooth + yawOff;
+            float pitchDeg = Mathf.Clamp(followPitch + pitchOff, -10f, 75f);
             Vector3 right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
-            Vector3 camPos = pivot + Quaternion.Euler(pitchDeg, yaw, 0f) * new Vector3(0f, 0f, -followDistance * v.zoom) + right * shoulderOffset;
+            Vector3 camPos = pivot + Quaternion.Euler(pitchDeg, yaw, 0f) * new Vector3(0f, 0f, -followDistance * zoom) + right * shoulderOffset;
             Vector3 ahead = pivot + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * 2.5f + right * (shoulderOffset * 0.5f);
             cam.transform.position = camPos;
             cam.transform.rotation = Quaternion.LookRotation(ahead - camPos);

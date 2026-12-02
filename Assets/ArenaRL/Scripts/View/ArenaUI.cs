@@ -100,7 +100,7 @@ namespace ArenaRL
             menuCard.Add(Text("1v1 boss AI testbed: self-play RL vs hand-authored bots", "subtitle"));
 
             menuCard.Add(Text("MODE", "section"));
-            menuCard.Add(Segmented(new[] { "Player vs Player", "Player vs AI", "AI vs AI" }, (int)setup.mode,
+            menuCard.Add(Segmented(new[] { "Player vs AI", "AI vs AI" }, (int)setup.mode,
                 i => { setup.mode = (GameMode)i; BuildMenu(); }));
 
             if (setup.mode == GameMode.PvAI)
@@ -131,7 +131,7 @@ namespace ArenaRL
             menuCard.Add(Segmented(new[] { "On", "Off" }, setup.writeLogs ? 0 : 1, i => { setup.writeLogs = i == 0; BuildMenu(); }));
 
             menuCard.Add(Text(ControlsText(setup.mode), "controls"));
-            bool ok = setup.mode == GameMode.PvP || (Brains.Available(setup.aiA) && (setup.mode != GameMode.AIvAI || Brains.Available(setup.aiB)));
+            bool ok = Brains.Available(setup.aiA) && (setup.mode != GameMode.AIvAI || Brains.Available(setup.aiB));
             var start = Button("START", "primary", StartSet);
             start.SetEnabled(ok);
             menuCard.Add(start);
@@ -217,8 +217,7 @@ namespace ArenaRL
         void UpdateHud()
         {
             var cfg = match.config;
-            bool pvp = match.Setup != null && match.Setup.mode == GameMode.PvP;
-            divider.style.display = pvp ? DisplayStyle.Flex : DisplayStyle.None;
+            divider.style.display = DisplayStyle.None;                // split-screen was removed (D-021)
 
             float a = match.fighterA.Hp / cfg.maxHp, b = match.fighterB.Hp / cfg.maxHp;
             float k = Time.unscaledDeltaTime * 0.9f;                  // the light "damage" trail catches up slowly
@@ -274,10 +273,8 @@ namespace ArenaRL
         {
             switch (m)
             {
-                case GameMode.PvP:
-                    return "P1  " + KeyMap.P1.Describe() + "\nP2  " + KeyMap.P2.Describe() + "\nEsc pause";
                 case GameMode.PvAI:
-                    return KeyMap.Solo.Describe() + "\nTab lock-on / free   C third / first person   right mouse orbit   wheel zoom   Esc pause";
+                    return KeyMap.Solo.Describe() + "\nC third / first person   wheel zoom   Esc pause (frees the mouse)";
                 default:
                     return "0 overview   1 / 2 follow blue / red   C third / first person   right mouse orbit   wheel zoom   - / = speed   Esc pause";
             }

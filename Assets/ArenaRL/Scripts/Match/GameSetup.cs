@@ -1,6 +1,7 @@
 namespace ArenaRL
 {
-    public enum GameMode { PvP, PvAI, AIvAI }
+    /// Player vs player (split-screen) was removed in D-021: the game is single player (Player vs AI) or AI vs AI.
+    public enum GameMode { PvAI, AIvAI }
     public enum CameraView { ThirdPerson, FirstPerson }
 
     /// What the menu chose for one set of matches.
@@ -15,7 +16,7 @@ namespace ArenaRL
         public int matches = 3;                    // 0 = endless
         public bool writeLogs = true;
 
-        public string RunPrefix => mode == GameMode.PvP ? "pvp" : mode == GameMode.PvAI ? "pvai" : "aivai";
+        public string RunPrefix => mode == GameMode.PvAI ? "pvai" : "aivai";
     }
 
     public static class Brains

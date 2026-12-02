@@ -2,17 +2,29 @@ using UnityEngine;
 
 namespace ArenaRL
 {
-    /// Hit sparks, block sparks, impact flash, dodge and knock-out dust, and camera shake (D-017). Visual only: it listens to
-    /// the fighters and never changes them. Off in batch mode, so headless runs do no extra work.
+    /// Hit sparks, block sparks, impact flash, dodge and knock-out dust, camera shake (D-017) and sound (D-021). It only listens
+    /// to the fighters and never changes them. Off in batch mode, so headless runs do no extra work.
+    /// Sound: Kenney Impact Sounds [127] and RPG Audio [128] (CC0), played on the same frame as the picture ("sound coherence",
+    /// [119]); each event has a few variants picked at random with a small pitch change, so repeats do not tire the ear ([119]).
     public class ArenaEffects : MonoBehaviour
     {
         public MatchManager match;
         public CameraRig rig;
         public Material fxMaterial;          // soft dot, Sprites/Default, tint > 1 for bloom
 
+        [Header("Sound (set by the scene builder)")]
+        public AudioClip[] hitClips, heavyHitClips, blockClips, swingClips, dodgeClips, stepClips, koClips;
+        [Range(0f, 1f)] public float volume = 0.8f;
+        [Tooltip("Metres walked between footstep sounds (proposed).")]
+        public float stepDistance = 1.3f;
+
         ParticleSystem sparks, flash, dust;
         CombatState lastA, lastB;
         bool deadA, deadB;
+        AudioSource[] voices;
+        int nextVoice;
+        float walkA, walkB;
+        Vector3 lastPosA, lastPosB;
 
         void Awake()
         {
@@ -20,6 +32,23 @@ namespace ArenaRL
             sparks = MakeSystem("Sparks", 0.08f, 0.16f, 0.22f, 0.4f, 3f, 9f, 2.2f, 0.25f);
             flash = MakeSystem("Flash", 0.9f, 1.3f, 0.08f, 0.12f, 0f, 0f, 0f, 0f);
             dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f);
+            voices = new AudioSource[10];
+            for (int i = 0; i < voices.Length; i++)
+            {
+                var src = gameObject.AddComponent<AudioSource>();
+                src.playOnAwake = false; src.spatialBlend = 0f;
+                voices[i] = src;
+            }
+        }
+
+        void Play(AudioClip[] clips, float vol, float pitch = 1f)
+        {
+            if (clips == null || clips.Length == 0 || voices == null) return;
+            var clip = clips[Random.Range(0, clips.Length)];
+            if (clip == null) return;
+            var src = voices[nextVoice]; nextVoice = (nextVoice + 1) % voices.Length;
+            src.pitch = pitch * Random.Range(0.94f, 1.06f);
+            src.PlayOneShot(clip, vol * volume);
         }
 
         void Start()
@@ -38,26 +67,41 @@ namespace ArenaRL
             bool heavy = attacker.AttackIsHeavy;
             Burst(sparks, at, dir, blocked ? 12 : heavy ? 44 : 26, c);
             Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.7f) : new Color(1f, 0.9f, 0.6f, 0.9f));
-            if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f);
+            if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f, -dir);     // along the blow
+            if (blocked) Play(blockClips, 0.7f);
+            else if (heavy) { Play(heavyHitClips, 1f, 0.9f); Play(hitClips, 0.6f, 0.8f); }
+            else Play(hitClips, 0.85f);
         }
 
         void LateUpdate()
         {
             if (match == null || match.fighterA == null) return;
-            Watch(match.fighterA, ref lastA, ref deadA);
-            Watch(match.fighterB, ref lastB, ref deadB);
+            Watch(match.fighterA, ref lastA, ref deadA, ref walkA, ref lastPosA);
+            Watch(match.fighterB, ref lastB, ref deadB, ref walkB, ref lastPosB);
         }
 
-        void Watch(Fighter f, ref CombatState last, ref bool wasDead)
+        void Watch(Fighter f, ref CombatState last, ref bool wasDead, ref float walked, ref Vector3 lastPos)
         {
             Vector3 feet = f.transform.position + Vector3.down * 0.95f;
             if (f.State == CombatState.Dodging && last != CombatState.Dodging)
+            {
                 Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
+                Play(dodgeClips, 0.7f);
+            }
+            if (f.State == CombatState.Active && last == CombatState.Windup)
+                Play(swingClips, f.AttackIsHeavy ? 0.9f : 0.6f, f.AttackIsHeavy ? 0.75f : 1.05f);     // heavier blade, lower whoosh
             if (f.IsDead && !wasDead)
             {
                 Burst(dust, feet, Vector3.up, 28, new Color(0.85f, 0.75f, 0.6f, 0.7f));
-                if (rig != null) rig.AddShake(0.3f);
+                if (rig != null) rig.AddShake(0.3f, Vector3.down);
+                Play(koClips, 1f, 0.7f);
             }
+            // Footsteps from the distance actually walked (no sound while dodging or dead).
+            Vector3 p = f.transform.position; p.y = 0f;
+            float moved = Vector3.Distance(p, lastPos); lastPos = p;
+            if (moved > 1f) moved = 0f;                                       // a respawn teleport, not a step
+            if (f.State != CombatState.Dodging && !f.IsDead) walked += moved;
+            if (walked >= stepDistance) { walked = 0f; Play(stepClips, 0.25f); }
             last = f.State; wasDead = f.IsDead;
         }
 

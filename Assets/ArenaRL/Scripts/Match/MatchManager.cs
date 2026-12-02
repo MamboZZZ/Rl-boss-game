@@ -32,6 +32,12 @@ namespace ArenaRL
         [Tooltip("Seconds between matches when a human is playing.")]
         public float restartDelay = 2f;
 
+        [Header("Hit stop: menu modes only, never headless (D-021, proposed)")]
+        [Tooltip("Physics steps the match pauses after a hit, so the impact reads ([118], [119]). [119] reports 7 / about 10 frames at 60 fps (0.12 / 0.17 s) for light / heavy hits in one fighting game.")]
+        public int hitStopLightSteps = 6;
+        public int hitStopHeavySteps = 8;
+        public int hitStopBlockedSteps = 3;
+
         [Header("Spawning (proposed)")]
         [Range(0.1f, 0.9f)] public float spawnRadiusFraction = 0.6f;
         public float minSpawnSeparation = 3f;
@@ -61,6 +67,10 @@ namespace ArenaRL
         bool swapped, fromMenu, logging;
         Vector3 spawnA, spawnB;
         float restartAt = -1f;
+        int hitStopLeft;
+
+        /// True while a hit stop holds the match (view feel only; the steps themselves are unchanged).
+        public bool InHitStop => hitStopLeft > 0;
 
         void Awake()
         {
@@ -72,6 +82,8 @@ namespace ArenaRL
         void Start()
         {
             fighterA.Opponent = fighterB; fighterB.Opponent = fighterA;
+            fighterA.HitLanded += (t, d, blocked) => OnHit(fighterA, blocked);
+            fighterB.HitLanded += (t, d, blocked) => OnHit(fighterB, blocked);
             if (useMenu) { ShowMenu(); return; }
 
             // Headless / Editor quick test: same as the evaluation protocol.
@@ -96,7 +108,6 @@ namespace ArenaRL
             Setup = s;
             switch (s.mode)
             {
-                case GameMode.PvP: brainA = BrainType.Player; brainB = BrainType.Player; break;
                 case GameMode.PvAI:
                     brainA = s.playerSide == 0 ? BrainType.Player : s.aiA;
                     brainB = s.playerSide == 0 ? s.aiA : BrainType.Player;
@@ -125,10 +136,7 @@ namespace ArenaRL
         {
             switch (t)
             {
-                case BrainType.Player:
-                    if (s != null && s.mode == GameMode.PvP)
-                        return side == 0 ? new PlayerBrain(KeyMap.P1, "Player1") : new PlayerBrain(KeyMap.P2, "Player2");
-                    return new PlayerBrain(KeyMap.Solo, "Player");
+                case BrainType.Player: return new PlayerBrain(KeyMap.Solo, "Player");
                 case BrainType.Random: return new RandomBrain();
                 case BrainType.FSM: return new FsmBrain(config);
                 case BrainType.BT: return new BtWrBrain(config, btwrWeights, randomized: false);
@@ -159,6 +167,7 @@ namespace ArenaRL
             brA.OnMatchStart(unchecked(seed * 7919 + MatchIndex * 2));
             brB.OnMatchStart(unchecked(seed * 7919 + MatchIndex * 2 + 1));
             Step = 0;
+            hitStopLeft = 0;
             Running = true;
         }
 
@@ -175,6 +184,9 @@ namespace ArenaRL
                 if (restartAt >= 0f && Time.realtimeSinceStartup >= restartAt) { restartAt = -1f; StartMatch(); }
                 return;
             }
+
+            // Hit stop pauses whole steps, so the match is the same step for step; only the wall-clock time is longer.
+            if (hitStopLeft > 0) { hitStopLeft--; return; }
 
             float dt = Time.fixedDeltaTime;
             float timeLeft = 1f - Step / (float)MaxSteps;
@@ -194,6 +206,13 @@ namespace ArenaRL
             Step++;
 
             if (fighterA.IsDead || fighterB.IsDead || Step >= MaxSteps) EndMatch();
+        }
+
+        void OnHit(Fighter attacker, bool blocked)
+        {
+            if (!fromMenu || Application.isBatchMode) return;     // headless runs, training and evaluation never pause
+            int steps = blocked ? hitStopBlockedSteps : attacker.AttackIsHeavy ? hitStopHeavySteps : hitStopLightSteps;
+            hitStopLeft = Mathf.Max(hitStopLeft, steps);
         }
 
         void EndMatch()

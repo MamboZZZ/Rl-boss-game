@@ -40,6 +40,15 @@ namespace ArenaRL
         Vector3 lastPos;
         readonly float[] rays = new float[6];
 
+        // View only (D-021): the pose before the last physics step, so the picture can be drawn between two steps.
+        Vector3 prevPos;
+        Quaternion prevRot = Quaternion.identity;
+        float actFixedTime = -1f;
+
+        /// Player vs AI with mouse aim (D-021): the yaw the player looks at. The fighter faces it directly when turning is
+        /// allowed (idle or blocking), instead of using the turn action. Always null for bots and the RL agent.
+        public float? AimYaw { get; private set; }
+
         void Awake() { cc = GetComponent<CharacterController>(); }
 
         public void ResetFighter(Vector3 position, float yaw)
@@ -56,6 +65,8 @@ namespace ArenaRL
             CurrentAction = FighterAction.Idle;
             Velocity = Vector3.zero;
             lastPos = transform.position;
+            prevPos = transform.position; prevRot = transform.rotation; actFixedTime = -1f;
+            AimYaw = null;
             DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0;
             AttackIsHeavy = false;
             historyHead = -1; historyCount = 0;
@@ -70,12 +81,14 @@ namespace ArenaRL
         public void Decide(FighterObservation obs)
         {
             CurrentAction = Brain.Decide(obs);
+            AimYaw = Brain is PlayerBrain pb ? pb.AimYaw : null;
             requestUsed = false;
         }
 
         /// Step 2: timers, state changes and movement.
         public void Act(float dt)
         {
+            prevPos = transform.position; prevRot = transform.rotation; actFixedTime = Time.fixedTime;
             if (attackCdSteps > 0) attackCdSteps--;
             if (dodgeCdSteps > 0) dodgeCdSteps--;
             AdvanceTimedState();
@@ -113,8 +126,12 @@ namespace ArenaRL
             Vector3 move = Vector3.zero;
             if (State == CombatState.Idle || State == CombatState.Blocking)
             {
-                float turn = a.turn == Turn.Left ? -1f : a.turn == Turn.Right ? 1f : 0f;
-                transform.Rotate(0f, turn * config.turnSpeed * dt, 0f);
+                if (AimYaw.HasValue) transform.rotation = Quaternion.Euler(0f, AimYaw.Value, 0f);
+                else
+                {
+                    float turn = a.turn == Turn.Left ? -1f : a.turn == Turn.Right ? 1f : 0f;
+                    transform.Rotate(0f, turn * config.turnSpeed * dt, 0f);
+                }
                 float fwd = a.move == Move.Forward ? 1f : a.move == Move.Back ? -1f : 0f;
                 float side = a.strafe == Strafe.Right ? 1f : a.strafe == Strafe.Left ? -1f : 0f;
                 move = transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed;
@@ -244,6 +261,17 @@ namespace ArenaRL
         }
 
         public float StateProgress => stateStepsTotal > 0 ? 1f - stateStepsLeft / (float)stateStepsTotal : 0f;
+
+        // ---------- view only (D-021): render between physics steps ([121], [122]) ----------
+        bool SteppedLast => actFixedTime == Time.fixedTime;
+        /// How far this frame is past the last physics step, 0..1. When the last step did not move this fighter (menu,
+        /// pause, between matches, hit stop) it is 1, so the picture holds still instead of swinging between two old poses.
+        public float RenderAlpha => SteppedLast ? Mathf.Clamp01((Time.time - Time.fixedTime) / Time.fixedDeltaTime) : 1f;
+        public Vector3 RenderPosition => Vector3.Lerp(prevPos, transform.position, RenderAlpha);
+        public Quaternion RenderRotation => Quaternion.Slerp(prevRot, transform.rotation, RenderAlpha);
+        /// StateProgress drawn one step late like the position, so pose and place stay in sync.
+        public float RenderProgress => stateStepsTotal > 0 && SteppedLast
+            ? Mathf.Clamp01(1f - (stateStepsLeft + 1f - RenderAlpha) / stateStepsTotal) : StateProgress;
         public int AttackCooldownSteps => attackCdSteps;
         public int DodgeCooldownSteps => dodgeCdSteps;
 

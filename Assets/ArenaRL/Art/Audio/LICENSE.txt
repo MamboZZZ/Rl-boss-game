@@ -1,0 +1,8 @@
+Sound effects in this folder (copied unchanged, a subset of each pack):
+
+- impact*.ogg: "Impact Sounds" (1.0) by Kenney, www.kenney.nl, https://kenney.nl/assets/impact-sounds
+- knifeSlice*.ogg, cloth*.ogg, footstep*.ogg: "RPG Audio" by Kenney, www.kenney.nl, https://kenney.nl/assets/rpg-audio
+
+License: Creative Commons Zero (CC0 1.0), http://creativecommons.org/publicdomain/zero/1.0/
+"This content is free to use in personal, educational and commercial projects." Credit is not required.
+Downloaded 2026-12-01 from kenney.nl (D-021).
