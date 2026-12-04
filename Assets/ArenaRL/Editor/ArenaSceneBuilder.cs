@@ -194,10 +194,7 @@ namespace ArenaRL.EditorTools
             var view = go.AddComponent<FighterView>();                 // the visible character, built at start-up
             view.teamColor = teamColor; view.partMaterial = partMat; view.telegraphMaterial = teleMat; view.fxMaterial = fxMat;
             view.firstPersonHideLayer = hideLayer;
-            view.knightModel = AssetDatabase.LoadAssetAtPath<GameObject>(KnightImport.KnightPath);   // CC0 knight skin (D-019); null = primitive character
-            view.swordModel = AssetDatabase.LoadAssetAtPath<GameObject>(KnightImport.SwordPath);
-            view.helmetModel = AssetDatabase.LoadAssetAtPath<GameObject>(KnightImport.HelmetPath);
-            view.knightClips = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.OfType<AnimationClip>(AssetDatabase.LoadAllAssetsAtPath(KnightImport.KnightPath)));
+            KnightImport.AssignKnight(view);                          // CC0 knight with katana and scabbard (D-019, D-025)
             return f;
         }
 

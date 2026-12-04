@@ -12,8 +12,36 @@ namespace ArenaRL.EditorTools
     {
         public const string KnightPath = "Assets/ArenaRL/Art/Knight/KnightCharacter.fbx";
         public const string SwordPath = "Assets/ArenaRL/Art/Knight/Sword.fbx";
+        /// The same knight re-exported from Blender (source: ArtSource/KnightAnims.blend, D-025) with the katana parented to the
+        /// right palm, the scabbard on the hips, the pack's clips unchanged and four katana clips added. Built by Claude.
+        public const string KnightKatanaPath = "Assets/ArenaRL/Art/Katana/KnightKatana.fbx";
         public const string HelmetPath = "Assets/ArenaRL/Art/Knight/Helmet1.fbx";
-        static readonly string[] Looping = { "Idle", "Idle_swordLeft", "Idle_swordRight", "Walking", "Run", "Run_swordRight" };
+        static readonly string[] Looping = { "Idle", "Idle_swordLeft", "Idle_swordRight", "Walking", "Run", "Run_swordRight", "Katana_Hold" };
+
+        /// Point a FighterView at the katana knight (scene builder, and the in-place scene update below).
+        public static void AssignKnight(FighterView view)
+        {
+            view.knightModel = AssetDatabase.LoadAssetAtPath<GameObject>(KnightKatanaPath);
+            view.swordModel = null;                                    // the katana is inside the model
+            view.helmetModel = AssetDatabase.LoadAssetAtPath<GameObject>(HelmetPath);
+            view.knightClips = AssetDatabase.LoadAllAssetsAtPath(KnightKatanaPath).OfType<AnimationClip>()
+                .Where(c => !c.name.StartsWith("__preview")).ToArray();
+        }
+
+        /// Batch: -executeMethod ArenaRL.EditorTools.KnightImport.UseKatanaKnightInScene. Edits Arena.unity in place (only the
+        /// FighterView fields), so object IDs and order stay the same and the headless baseline still applies (D-021 rule).
+        [MenuItem("ArenaRL/Knight/Use katana knight in open scene")]
+        public static void UseKatanaKnightInScene()
+        {
+            Setup();
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+            if (!scene.path.EndsWith("Arena.unity"))
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/ArenaRL/Scenes/Arena.unity");
+            var views = Object.FindObjectsByType<FighterView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var v in views) { AssignKnight(v); EditorUtility.SetDirty(v); }
+            UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[ArenaRL] katana knight assigned to {views.Length} fighters");
+        }
 
         [MenuItem("ArenaRL/Knight/Apply import settings")]
         public static void Setup()
@@ -32,6 +60,29 @@ namespace ArenaRL.EditorTools
             }
             mi.clipAnimations = clips;
             mi.SaveAndReimport();
+
+            // Katana knight: one root node (armature with the mesh, katana and scabbard under it), so the hierarchy must be
+            // kept for the clip paths to start at "HumanArmature" like the pack's. Read/Write: the sword tip is found from vertices.
+            var ki = (ModelImporter)AssetImporter.GetAtPath(KnightKatanaPath);
+            if (ki != null)
+            {
+                ki.animationType = ModelImporterAnimationType.Generic;
+                ki.preserveHierarchy = true;
+                ki.isReadable = true;
+                ki.importAnimation = true;
+                ki.importCameras = false; ki.importLights = false;
+                var kc = ki.defaultClipAnimations;
+                kc = kc.Where(c => !Short(c.name).StartsWith("Ctl_")).ToArray();   // Blender helper actions for the sword control
+                foreach (var c in kc)
+                {
+                    string n = Short(c.name);
+                    c.name = n;
+                    c.loopTime = Looping.Contains(n);
+                    c.lockRootPositionXZ = false;
+                }
+                ki.clipAnimations = kc;
+                ki.SaveAndReimport();
+            }
 
             foreach (var path in new[] { SwordPath, HelmetPath })
             {
