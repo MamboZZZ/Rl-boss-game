@@ -29,11 +29,12 @@ namespace ArenaRL
         const float AtkWindEnd = 0.24f, AtkActiveEnd = 0.354f, AtkEnd = 0.833f;
 
         bool knight;
-        Transform kModel, kUpperArmL, kLowerArmL, kPalmL, kShield, kBodyBone, kHips, kAbdomen, kFootL, kFootR;
+        Transform kModel, kUpperArmL, kLowerArmL, kPalmL, kShield, kBodyBone, kHips, kAbdomen, kFootL, kFootR, kHead;
         SkinnedMeshRenderer kSkin;
         Renderer kSwordR;
         Material[] kMats;
         Color[] kBaseColors;
+        bool[] kIsArmor;                             // "Armor" material: team colour, glow and hit flash; skin and boots keep theirs
         PlayableGraph graph;
         AnimationMixerPlayable baseMix;
         AnimationLayerMixerPlayable layers;
@@ -42,8 +43,10 @@ namespace ArenaRL
         Quaternion kYaw = Quaternion.identity;
 
         // Measured from the clips at start-up (BuildKnight), not guessed: how far one loop of the walk and the run carries the
-        // body, and the part of the roll where the hips are low (the tumble). The values here are only fallbacks.
-        float runCycleMeters = 3.3f, walkCycleMeters = 1.6f, rollStart = 0.15f, rollEnd = 0.8f;
+        // body, and the part of the roll where the head is low (the tumble). The values here are only fallbacks; the roll
+        // fallback is the head-height range read from Logs/knight_report.txt (Roll_sword: head below 75% of standing 0.40-1.03 s).
+        float runCycleMeters = 3.3f, walkCycleMeters = 1.6f, rollStart = 0.40f, rollEnd = 1.02f;
+        float rollHeadStand, rollHeadLowest;          // for the start-up log line only
 
         void BuildKnight()
         {
@@ -64,10 +67,12 @@ namespace ArenaRL
 
             kMats = kSkin.materials;                                    // per-fighter copies, so team colours can differ
             kBaseColors = new Color[kMats.Length];
+            kIsArmor = new bool[kMats.Length];
             for (int i = 0; i < kMats.Length; i++)
             {
                 kMats[i].EnableKeyword("_EMISSION");
                 kBaseColors[i] = kMats[i].HasProperty("_BaseColor") ? kMats[i].GetColor("_BaseColor") : Color.white;
+                kIsArmor[i] = kMats[i].name.StartsWith("Armor");
             }
 
             Transform Bone(string n) { foreach (var t in go.GetComponentsInChildren<Transform>(true)) if (t.name == n) return t; return null; }
@@ -80,6 +85,7 @@ namespace ArenaRL
             // ---- helmet: parented to the Head bone (pack instructions: "Helmets should be parented to the Head bone"). The helmet mesh sits
             // at the origin, so in the rest pose its bounds centre is moved to the middle of the head bone (Head -> Head_end). ----
             var headBone = Bone("Head");
+            kHead = headBone;
             if (helmetModel != null && headBone != null)
             {
                 var hm = Instantiate(helmetModel, kModel, false);
@@ -153,7 +159,7 @@ namespace ArenaRL
             }
             all = root.GetComponentsInChildren<Renderer>(true);
             MeasureClips(go, clips);                                    // after the sword grip was set from the rest pose
-            if (teamColor.b > teamColor.r) Debug.Log($"[ArenaRL] knight clips measured: run cycle {runCycleMeters:0.00} m, walk cycle {walkCycleMeters:0.00} m, roll tumble {rollStart:0.000}-{rollEnd:0.000} s");
+            if (teamColor.b > teamColor.r) Debug.Log($"[ArenaRL] knight clips measured: run cycle {runCycleMeters:0.00} m, walk cycle {walkCycleMeters:0.00} m, roll tumble {rollStart:0.000}-{rollEnd:0.000} s (head height: standing {rollHeadStand:0.00} m, lowest {rollHeadLowest:0.00} m, tumble = below 75% of standing)");
             graph.Evaluate(0f);
         }
 
@@ -161,17 +167,24 @@ namespace ArenaRL
         {
             runCycleMeters = CycleMeters(Find(clips, "Run_swordRight"), runCycleMeters, go);
             walkCycleMeters = CycleMeters(Find(clips, "Walking"), walkCycleMeters, go);
+            // The tumble is where the HEAD is below 75% of its standing height. The hips were used before (D-021) and gave
+            // 0.80-1.00 s, which is only the get-up half: in Logs/knight_report.txt the head is already down from about 0.40 s.
             var roll = Find(clips, "Roll_sword");
-            if (roll == null || roll.length <= 0f || kHips == null) return;
+            if (roll == null || roll.length <= 0f || kHead == null) return;
             const int N = 50;
             var y = new float[N + 1];
-            for (int i = 0; i <= N; i++) { roll.SampleAnimation(go, roll.length * i / N); y[i] = kHips.position.y - kModel.position.y; }
-            float stand = Mathf.Max(y[0], y[N]), low = stand * 0.75f;
+            for (int i = 0; i <= N; i++) { roll.SampleAnimation(go, roll.length * i / N); y[i] = kHead.position.y - kModel.position.y; }
+            float stand = Mathf.Max(y[0], y[N]), low = stand * 0.75f, lowest = stand;
             int first = -1, last = -1;
-            for (int i = 0; i <= N; i++) if (y[i] < low) { if (first < 0) first = i; last = i; }
+            for (int i = 0; i <= N; i++)
+            {
+                lowest = Mathf.Min(lowest, y[i]);
+                if (y[i] < low) { if (first < 0) first = i; last = i; }
+            }
+            rollHeadStand = stand; rollHeadLowest = lowest;
             if (first < 0) return;
-            rollStart = roll.length * Mathf.Max(0, first - 2) / N;      // a little of the dip into the roll
-            rollEnd = roll.length * Mathf.Min(N, last + 1) / N;
+            rollStart = roll.length * Mathf.Max(0, first - 1) / N;      // one sample (0.025 s) of the dip into the roll
+            rollEnd = roll.length * last / N;                           // after the dodge the clip runs on while it fades out
         }
 
         /// How far the body travels in one loop of an in-place cycle: the planted (lower) foot slides backwards at the body's
@@ -225,7 +238,13 @@ namespace ArenaRL
             sw.position = palm.position + fingerDir * 0.06f;           // centre of the fist
             var tipN = new GameObject("Tip").transform;
             tipN.SetParent(meshT, false);
-            tipN.localPosition = Vector3.Scale(axis, b.max[ax] * axis[ax] >= 0 ? b.max : b.min);
+            // Tip = the far end of the blade axis, on the blade's centre line. (Sword.fbx, Logs/knight_report.txt: the blade runs
+            // along local +z from -0.005 to +0.0386, so this is b.max.z. The old Scale(axis, ...) form gave the wrong sign
+            // for a mesh whose blade runs along -axis; not the case for this sword.)
+            Vector3 tipLocal = b.center;
+            tipLocal[ax] = axis[ax] > 0f ? b.max[ax] : b.min[ax];
+            tipN.localPosition = tipLocal;
+            SwordTip = tipN;
             if (fxMaterial != null) trail = MakeTrail(tipN.gameObject);
         }
 
@@ -373,20 +392,21 @@ namespace ArenaRL
             root.localRotation = Quaternion.Slerp(root.localRotation, lean, k);
             root.localPosition = new Vector3(0f, -1f - crouch, lunge) + recoilDir * 0.12f * recoil;
 
-            // Colours: armour in team colour; glow builds in wind-up and peaks in active; darker in recovery; white flash on hit.
+            // Colours: armour in team colour; glow builds in wind-up; darker in recovery. In active only the sword and the
+            // slash glow, so the attacker keeps its team colour (review item 6). The hit flash whitens the victim's armour
+            // only; skin and boots keep their colours, so the two fighters do not both turn pale at the moment of a hit.
             Color team = teamColor, glow = Color.black;
             Color teamLight = Color.Lerp(teamColor, Color.white, 0.4f);
             if (dead) team = DeadColor;
             else if (s == CombatState.Windup) glow = WindupGlow(teamLight, p);
-            else if (s == CombatState.Active) glow = teamLight * 0.8f;
             else if (s == CombatState.Recovery) team = Color.Lerp(teamColor * 0.45f, teamColor, p);
             bool flash = t < flashUntil;
             for (int i = 0; i < kMats.Length; i++)
             {
-                bool armor = kMats[i].name.StartsWith("Armor");
+                bool armor = kIsArmor[i];
                 Color c = armor ? team : kBaseColors[i];
                 Color e = armor ? glow : Color.black;
-                if (flash) { c = Color.Lerp(c, Color.white, 0.6f); e = Color.white * 0.35f; }
+                if (flash && armor) { c = Color.Lerp(c, Color.white, 0.6f); e = Color.white * 0.35f; }
                 c.a = 1f;
                 kMats[i].SetColor("_BaseColor", c);
                 kMats[i].SetColor("_EmissionColor", e);
@@ -403,7 +423,7 @@ namespace ArenaRL
             foreach (var r in trimR) Tint(r, dead ? DeadColor : GoldTrim, Color.black);
 
             if (trail != null) trail.emitting = s == CombatState.Active || (s == CombatState.Windup && p > 0.85f);
-            bool visible = !dodge || Mathf.Repeat(t * 15f, 1f) < 0.6f;
+            bool visible = !dodgeFlicker || !dodge || Mathf.Repeat(t * 15f, 1f) < 0.6f;
             foreach (var r in all) if (r != slashR) r.enabled = visible;
             if (slashR != null)
             {
@@ -426,6 +446,10 @@ namespace ArenaRL
             bone.rotation = Quaternion.Slerp(bone.rotation, full, w);
         }
 
-        void OnDestroy() { if (graph.IsValid()) graph.Destroy(); }
+        void OnDestroy()
+        {
+            UnhookOpponent();
+            if (graph.IsValid()) graph.Destroy();
+        }
     }
 }

@@ -6,19 +6,34 @@ namespace ArenaRL
     /// to the fighters and never changes them. Off in batch mode, so headless runs do no extra work.
     /// Sound: Kenney Impact Sounds [127] and RPG Audio [128] (CC0), played on the same frame as the picture ("sound coherence",
     /// [119]); each event has a few variants picked at random with a small pitch change, so repeats do not tire the ear ([119]).
+    // Runs its LateUpdate after FighterView's (default order 0), so the sword tip it follows is already in this frame's pose.
+    [DefaultExecutionOrder(100)]
     public class ArenaEffects : MonoBehaviour
     {
         public MatchManager match;
         public CameraRig rig;
         public Material fxMaterial;          // soft dot, Sprites/Default, tint > 1 for bloom
+        [Tooltip("Soft dot with tint 1 (no bloom), so sand dust stays sand-coloured. Empty = a copy of fxMaterial with tint 1.")]
+        public Material dustMaterial;
 
         [Header("Sound (set by the scene builder)")]
         public AudioClip[] hitClips, heavyHitClips, blockClips, swingClips, dodgeClips, stepClips, koClips;
+        [Tooltip("Wind-up onset 'tink'. Empty = the block clips at a higher pitch.")]
+        public AudioClip[] windupClips;
         [Range(0f, 1f)] public float volume = 0.8f;
         [Tooltip("Metres walked between footstep sounds (proposed).")]
         public float stepDistance = 1.3f;
 
-        ParticleSystem sparks, flash, dust;
+        [Header("Wind-up onset cue (proposed values; no source for onset timing)")]
+        [Tooltip("Glint lifetime in seconds at the sword tip on the first wind-up frame.")]
+        public float glintLife = 0.14f;
+        [Tooltip("Glint size in metres.")]
+        public float glintSize = 0.7f;
+        [Range(0f, 1f)] public float windupVolume = 0.35f;
+        public float windupPitch = 1.7f;
+
+        ParticleSystem sparks, flash, dust, glintA, glintB;
+        FighterView viewA, viewB;
         CombatState lastA, lastB;
         bool deadA, deadB;
         AudioSource[] voices;
@@ -29,9 +44,12 @@ namespace ArenaRL
         void Awake()
         {
             if (Application.isBatchMode) { enabled = false; return; }
-            sparks = MakeSystem("Sparks", 0.08f, 0.16f, 0.22f, 0.4f, 3f, 9f, 2.2f, 0.25f);
-            flash = MakeSystem("Flash", 0.9f, 1.3f, 0.08f, 0.12f, 0f, 0f, 0f, 0f);
-            dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f);
+            if (dustMaterial == null && fxMaterial != null) dustMaterial = new Material(fxMaterial) { name = "FxDust (runtime)", color = Color.white };
+            sparks = MakeSystem("Sparks", 0.08f, 0.16f, 0.22f, 0.4f, 3f, 9f, 2.2f, 0.25f, fxMaterial);
+            flash = MakeSystem("Flash", 0.9f, 1.3f, 0.08f, 0.12f, 0f, 0f, 0f, 0f, fxMaterial);
+            dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f, dustMaterial);
+            glintA = MakeGlint("GlintA");
+            glintB = MakeGlint("GlintB");
             voices = new AudioSource[10];
             for (int i = 0; i < voices.Length; i++)
             {
@@ -54,6 +72,8 @@ namespace ArenaRL
         void Start()
         {
             if (!enabled || match == null) return;
+            viewA = match.fighterA.GetComponent<FighterView>();
+            viewB = match.fighterB.GetComponent<FighterView>();
             match.fighterA.HitLanded += (t, d, b) => OnHit(match.fighterA, t, b);
             match.fighterB.HitLanded += (t, d, b) => OnHit(match.fighterB, t, b);
         }
@@ -76,13 +96,25 @@ namespace ArenaRL
         void LateUpdate()
         {
             if (match == null || match.fighterA == null) return;
+            // The glints live in local space and are moved to the sword tips every frame, so a glint stays on the tip while
+            // the wind-up pose blends in and the sword rises (QA, v22: a one-off world-space burst stayed ~90 px below it).
+            FollowTip(glintA, match.fighterA, viewA);
+            FollowTip(glintB, match.fighterB, viewB);
             Watch(match.fighterA, ref lastA, ref deadA, ref walkA, ref lastPosA);
             Watch(match.fighterB, ref lastB, ref deadB, ref walkB, ref lastPosB);
+        }
+
+        static void FollowTip(ParticleSystem glint, Fighter f, FighterView view)
+        {
+            glint.transform.position = view != null && view.SwordTip != null
+                ? view.SwordTip.position
+                : f.RenderPosition + f.RenderRotation * new Vector3(0f, 0.5f, 1.2f);
         }
 
         void Watch(Fighter f, ref CombatState last, ref bool wasDead, ref float walked, ref Vector3 lastPos)
         {
             Vector3 feet = f.transform.position + Vector3.down * 0.95f;
+            if (f.State == CombatState.Windup && last != CombatState.Windup) OnWindupStart(f);
             if (f.State == CombatState.Dodging && last != CombatState.Dodging)
             {
                 Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
@@ -105,6 +137,19 @@ namespace ArenaRL
             last = f.State; wasDead = f.IsDead;
         }
 
+        /// Wind-up onset cue: a bright glint at the sword tip and a short metallic "tink" on the first rendered wind-up frame.
+        /// The body glow ramps up over the wind-up and starts faint, so this marks the start itself (review item 3).
+        /// Yellow for a light attack, orange for a heavy one, matching the sword colours in FighterView. Values are (proposed).
+        void OnWindupStart(Fighter f)
+        {
+            var glint = f == match.fighterA ? glintA : glintB;
+            var main = glint.main;
+            main.startColor = f.AttackIsHeavy ? new Color(1f, 0.55f, 0.15f, 1f) : new Color(1f, 0.92f, 0.45f, 1f);
+            glint.Emit(1);                                   // at the system's origin = the sword tip (FollowTip)
+            var clips = windupClips != null && windupClips.Length > 0 ? windupClips : blockClips;
+            Play(clips, windupVolume, f.AttackIsHeavy ? windupPitch * 0.8f : windupPitch);
+        }
+
         static void Burst(ParticleSystem ps, Vector3 pos, Vector3 dir, int count, Color color)
         {
             ps.transform.position = pos;
@@ -113,7 +158,20 @@ namespace ArenaRL
             ps.Emit(count);
         }
 
-        ParticleSystem MakeSystem(string name, float size0, float size1, float life0, float life1, float speed0, float speed1, float gravity, float cone)
+        /// One glint system per fighter, simulated in local space so its particle moves with the system (moved to the tip).
+        ParticleSystem MakeGlint(string name)
+        {
+            var ps = MakeSystem(name, glintSize * 0.85f, glintSize, glintLife * 0.9f, glintLife, 0f, 0f, 0f, 0f, fxMaterial);
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.scalingMode = ParticleSystemScalingMode.Local;
+            main.maxParticles = 4;
+            ps.Play();
+            return ps;
+        }
+
+        ParticleSystem MakeSystem(string name, float size0, float size1, float life0, float life1, float speed0, float speed1, float gravity, float cone, Material material)
         {
             var go = new GameObject(name);
             go.transform.SetParent(transform, false);
@@ -137,7 +195,7 @@ namespace ArenaRL
                       new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
             col.color = g;
             var r = go.GetComponent<ParticleSystemRenderer>();
-            r.sharedMaterial = fxMaterial;
+            r.sharedMaterial = material;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ps.Play();
             return ps;

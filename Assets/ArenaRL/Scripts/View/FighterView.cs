@@ -15,6 +15,11 @@ namespace ArenaRL
         public bool showSlash = true;
         [Tooltip("Layer for head and body, hidden from this fighter's own first-person camera. -1 = Default.")]
         public int firstPersonHideLayer = -1;
+        [Tooltip("Flicker while dodging (invulnerable). AutoShot turns it off so the roll pose can be checked.")]
+        public bool dodgeFlicker = true;
+
+        /// Tip of the drawn sword (for the wind-up glint in ArenaEffects). Null in batch mode.
+        public Transform SwordTip { get; private set; }
 
         static readonly Color WindupColor = new Color(1f, 0.85f, 0.1f);
         static readonly Color ActiveColor = new Color(1f, 0.15f, 0.1f);
@@ -35,7 +40,9 @@ namespace ArenaRL
         Color[] slashColors;
         const int SlashSeg = 28;
         MaterialPropertyBlock mpb;
-        float lastHp = -1f, flashUntil, shieldFlashUntil, recoil, walkPhase;
+        float flashUntil, shieldFlashUntil, recoil, walkPhase;
+        Fighter hookedTo;                    // the opponent whose HitLanded event we listen to
+        bool hitPending, hitPendingBlocked;
         Vector3 recoilDir;
         Vector2 swordPose, shieldArmPose;      // (pitch, yaw) of the shoulder pivots
         float twist;
@@ -85,6 +92,7 @@ namespace ArenaRL
             var hilt = Part("Hilt", PrimitiveType.Cube, armR, new Vector3(0f, -0.62f, 0f), new Vector3(0.25f, 0.05f, 0.08f), show);
             swordR = Part("Sword", PrimitiveType.Cube, armR, new Vector3(0f, -1.15f, 0f), new Vector3(0.07f, 1.1f, 0.14f), show);
             var tip = Node("Tip", armR, new Vector3(0f, -1.68f, 0f));
+            SwordTip = tip;
             if (fxMaterial != null) trail = MakeTrail(tip.gameObject);
 
             armL = Node("ShoulderL", upper, new Vector3(-0.4f, 0.68f, 0f));
@@ -172,15 +180,18 @@ namespace ArenaRL
             float k = 1f - Mathf.Exp(-18f * dt);
             bool won = !f.IsDead && f.Opponent != null && f.Opponent.IsDead;
 
-            // Hit feedback: HP went down since last frame. Unblocked hits also make the body recoil away from the attacker.
-            if (lastHp >= 0f && f.Hp < lastHp - 1e-3f)
+            // Hit feedback from the game's own hit result (HitLanded's "blocked" flag), not from this fighter's state:
+            // a heavy that breaks guard, or a hit from outside the block cone, lands on a fighter who is still "Blocking".
+            // Blocked: shield flash and a small recoil. Unblocked: body flash and a full recoil away from the attacker.
+            HookOpponent();
+            if (hitPending)
             {
-                if (s == CombatState.Blocking) { shieldFlashUntil = t + 0.12f; recoil = Mathf.Max(recoil, 0.35f); }
+                hitPending = false;
+                if (hitPendingBlocked) { shieldFlashUntil = t + 0.12f; recoil = Mathf.Max(recoil, 0.35f); }
                 else { flashUntil = t + 0.12f; recoil = 1f; }
                 Vector3 away = f.Opponent != null ? transform.InverseTransformDirection(transform.position - f.Opponent.transform.position) : Vector3.back;
                 away.y = 0f; recoilDir = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.back;
             }
-            lastHp = f.Hp;
             recoil = Mathf.MoveTowards(recoil, 0f, dt * 4f);
             if (knight) { UpdateKnight(s, p, dt, t, won); return; }
 
@@ -259,12 +270,12 @@ namespace ArenaRL
 
             // ---- colours and glow (emission > 1 feeds the bloom) ----
             // The body keeps its team colour in every state (so blue never looks red); state shows as a glow that builds up
-            // in wind-up and peaks in active, a dimmer body in recovery (the punishable window), plus the sword and telegraph.
+            // in wind-up, a dimmer body in recovery (the punishable window), plus the sword and slash. In active the body does
+            // not glow (D-021 review item 6), so the attacker keeps its team colour and only the victim flashes white.
             Color body = teamColor, bodyGlow = Color.black;
             Color teamLight = Color.Lerp(teamColor, Color.white, 0.4f);
             if (f.IsDead) body = DeadColor;
             else if (s == CombatState.Windup) bodyGlow = WindupGlow(teamLight, p);
-            else if (s == CombatState.Active) bodyGlow = teamLight * 0.8f;
             else if (s == CombatState.Recovery) body = Color.Lerp(teamColor * 0.45f, teamColor, p);
             body.a = 1f;
             if (t < flashUntil) { body = Color.Lerp(body, Color.white, 0.6f); bodyGlow = Color.white * 0.35f; }
@@ -282,7 +293,7 @@ namespace ArenaRL
             if (trail != null) trail.emitting = s == CombatState.Active || (s == CombatState.Windup && p > 0.85f);
 
             // Dodge = invulnerable: flicker (about 15 Hz).
-            bool visible = s != CombatState.Dodging || Mathf.Repeat(t * 15f, 1f) < 0.6f;
+            bool visible = !dodgeFlicker || s != CombatState.Dodging || Mathf.Repeat(t * 15f, 1f) < 0.6f;
             foreach (var r in all) if (r != slashR) r.enabled = visible;
 
             if (slashR != null)
@@ -306,6 +317,29 @@ namespace ArenaRL
             col = s == CombatState.Windup ? Color.Lerp(SteelColor, wind, p) : s == CombatState.Active ? ActiveColor : SteelColor;
             glow = s == CombatState.Windup ? wind * (f.AttackIsHeavy ? 0.8f + 3.5f * p : 0.3f + 2.2f * p)
                  : s == CombatState.Active ? ActiveColor * (f.AttackIsHeavy ? 6f : 4f) : Color.black;
+        }
+
+        /// Listen to the opponent's HitLanded. Opponent is set by the MatchManager after Awake, so this is done lazily.
+        void HookOpponent()
+        {
+            if (hookedTo == f.Opponent) return;
+            if (hookedTo != null) hookedTo.HitLanded -= OnOpponentHit;
+            hookedTo = f.Opponent;
+            if (hookedTo != null) hookedTo.HitLanded += OnOpponentHit;
+        }
+
+        // Runs inside the physics step (Fighter.ResolveHits), so it only sets flags; LateUpdate does the work.
+        void OnOpponentHit(Fighter target, float damage, bool blocked)
+        {
+            if (target != f) return;
+            hitPending = true;
+            hitPendingBlocked = blocked;
+        }
+
+        void UnhookOpponent()
+        {
+            if (hookedTo != null) hookedTo.HitLanded -= OnOpponentHit;
+            hookedTo = null;
         }
 
         void Tint(Renderer r, Color c, Color emission)

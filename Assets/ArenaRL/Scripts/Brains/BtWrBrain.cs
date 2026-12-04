@@ -29,9 +29,9 @@ namespace ArenaRL
             ctx.cfg = cfg; ctx.randomized = randomized; ctx.rng = new Random(0);
 
             ActionLeaf Act(string n, Move m, Strafe s, Combat c) =>
-                new ActionLeaf(n, x => new FighterAction(m, s, BotUtil.TurnToward(x.obs), c));
+                new ActionLeaf(n, x => new FighterAction(m, s, BotUtil.TurnToward(x.obs, x.cfg), c));
             var dodgeOrBlock = new ActionLeaf("Dodge", x => new FighterAction(Move.Back, Strafe.None,
-                BotUtil.TurnToward(x.obs), x.obs.DodgeReady ? Combat.Dodge : Combat.Block));
+                BotUtil.TurnToward(x.obs, x.cfg), x.obs.DodgeReady ? Combat.Dodge : Combat.Block));
 
             var threat = new WeightedChoice("Defend", w.maxRepeat,
                 (Act("Block", Move.None, Strafe.None, Combat.Block), w.threatBlock),
@@ -39,9 +39,9 @@ namespace ArenaRL
                 (Act("Backstep", Move.Back, Strafe.None, Combat.None), w.threatBackstep));
             // A block cannot stop a heavy attack: dodge, step out of range, or hit first (an unblocked hit cancels its wind-up).
             var dodgeOrBackstep = new ActionLeaf("Dodge", x => new FighterAction(Move.Back, Strafe.None,
-                BotUtil.TurnToward(x.obs), x.obs.DodgeReady ? Combat.Dodge : Combat.None));
+                BotUtil.TurnToward(x.obs, x.cfg), x.obs.DodgeReady ? Combat.Dodge : Combat.None));
             var interrupt = new ActionLeaf("Interrupt", x => new FighterAction(Move.None, Strafe.None,
-                BotUtil.TurnToward(x.obs), x.obs.AttackReady ? Combat.Attack : Combat.None));
+                BotUtil.TurnToward(x.obs, x.cfg), x.obs.AttackReady ? Combat.Attack : Combat.None));
             var heavyThreat = new WeightedChoice("DefendHeavy", w.maxRepeat,
                 (dodgeOrBackstep, w.heavyDodge),
                 (Act("Backstep", Move.Back, Strafe.None, Combat.None), w.heavyBackstep),

@@ -47,6 +47,7 @@ namespace ArenaRL.EditorTools
             var partMat = ArenaDecor.Lit("FighterPart", Color.white, 0.35f, Color.black);   // emission on, set per part
             var teleMat = ArenaDecor.Fx("Telegraph", null, Color.white);
             var fxMat = ArenaDecor.Fx("FxGlow", dot, new Color(2.5f, 2.5f, 2.5f, 1f));       // > 1 so sparks and trails bloom
+            var dustMat = ArenaDecor.Fx("FxDust", dot, Color.white);                          // tint 1: sand dust must not bloom white
 
             // ---- sky, sun, ambient, fog: late afternoon ----
             var sky = new Material(Shader.Find("Skybox/Procedural"));
@@ -146,7 +147,7 @@ namespace ArenaRL.EditorTools
             ui.styleSheet = AssetDatabase.LoadAssetAtPath<StyleSheet>($"{Root}/UI/Arena.uss");
 
             var fx = mgrGo.AddComponent<ArenaEffects>();
-            fx.match = mgr; fx.rig = rig; fx.fxMaterial = fxMat;
+            fx.match = mgr; fx.rig = rig; fx.fxMaterial = fxMat; fx.dustMaterial = dustMat;
             // Sound (D-021): Kenney CC0 packs [127], [128], subset copied to Art/Audio (see LICENSE.txt there).
             fx.hitClips = Sounds("impactPlate_medium_");
             fx.heavyHitClips = Sounds("impactPlate_heavy_");
@@ -155,6 +156,7 @@ namespace ArenaRL.EditorTools
             fx.swingClips = Sounds("knifeSlice");
             fx.dodgeClips = Sounds("cloth");
             fx.stepClips = Sounds("footstep");
+            fx.windupClips = Sounds("impactMetal_medium_");           // played higher and quieter as the wind-up onset "tink" (proposed)
             if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);

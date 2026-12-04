@@ -1,15 +1,27 @@
+using UnityEngine;
+
 namespace ArenaRL
 {
     /// Small helpers shared by the scripted brains, so every bot steers the same way.
     public static class BotUtil
     {
-        /// Degrees within which a bot counts as "facing" the opponent and stops turning. (proposed)
+        /// Player auto-face only (decides every step): stops turning within this many degrees. (proposed)
         public const float FaceDeadzone = 10f;
 
-        public static Turn TurnToward(in FighterObservation o)
+        /// Bots hold a turn for a whole decision, so one turn = turnSpeed × fixedDeltaTime × decisionPeriod (27° now).
+        /// They turn only if that brings them closer to facing: |angle| > half a turn (13.5° now). (proposed)
+        public static float BotFaceDeadzone(ArenaConfig cfg) => 0.5f * cfg.turnSpeed * Time.fixedDeltaTime * cfg.decisionPeriod;
+
+        /// Scripted bots (FSM, BT, BT-WR).
+        public static Turn TurnToward(in FighterObservation o, ArenaConfig cfg) => TurnWithin(o, BotFaceDeadzone(cfg));
+
+        /// Player auto-face and helpers that decide every step.
+        public static Turn TurnToward(in FighterObservation o) => TurnWithin(o, FaceDeadzone);
+
+        static Turn TurnWithin(in FighterObservation o, float deadzone)
         {
-            if (o.angleToOpp > FaceDeadzone) return Turn.Right;
-            if (o.angleToOpp < -FaceDeadzone) return Turn.Left;
+            if (o.angleToOpp > deadzone) return Turn.Right;
+            if (o.angleToOpp < -deadzone) return Turn.Left;
             return Turn.None;
         }
 

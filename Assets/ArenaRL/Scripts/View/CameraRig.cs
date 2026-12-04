@@ -25,6 +25,15 @@ namespace ArenaRL
         public bool invertY;
         [Header("Overview (proposed)")]
         public float overviewPitch = 52f;
+        [Header("Keep follow cameras inside the arena (proposed)")]
+        [Tooltip("The boom is shortened so the camera stays this far inside the arena wall (metres).")]
+        public float wallMargin = 0.35f;
+        [Tooltip("For each metre the boom is shortened, the camera rises this much, so it looks over the fighter.")]
+        public float liftPerMeter = 0.3f;
+        [Tooltip("When the boom is shortened, the camera tilts down until the followed fighter's centre is this many degrees below the screen centre (vertical field of view is 60°).")]
+        public float fighterBelowCentre = 20f;
+        [Tooltip("Steepest downward tilt allowed for that, in degrees.")]
+        public float maxPitch = 75f;
 
         Camera cam;
         ArenaUI menu;
@@ -196,17 +205,25 @@ namespace ArenaRL
             Vector3 pivot = fp + Vector3.up * followHeight;
             if (side)
             {
+                // Screenshot side view: from the fighter's right (sword side) if that spot is inside the arena, else from
+                // whichever side is nearer the arena centre; then kept inside the wall like the follow cameras.
                 Vector3 r = f.RenderRotation * Vector3.right;
-                cam.transform.position = fp + r * 4.5f + Vector3.up * 0.4f;
+                float lim = ArenaLimit();
+                Vector3 pr = Flat(fp + r * 4.5f), pl = Flat(fp - r * 4.5f);
+                Vector3 off = pr.magnitude <= lim || pr.sqrMagnitude <= pl.sqrMagnitude ? r : -r;
+                Vector3 sp = fp + Vector3.up * 0.4f;
+                cam.transform.position = KeepInArena(sp, sp + off * 4.5f);
                 cam.transform.rotation = Quaternion.LookRotation(fp + Vector3.up * 0.1f - cam.transform.position);
                 return;
             }
             if (mouse)
             {
-                // Over the shoulder; the screen centre looks where the fighter will face.
+                // Over the shoulder; the screen centre looks where the fighter will face. Near the wall the boom is shorter
+                // and the camera tilts down (yaw unchanged, so the aim stays the same) to keep the fighter in frame.
                 var r = Quaternion.Euler(followPitch * 0.5f + aimPitch, aimYaw, 0f);
-                cam.transform.position = pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom);
-                cam.transform.rotation = r;
+                Vector3 mp = KeepInArena(pivot, pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom), out float cutM);
+                cam.transform.position = mp;
+                cam.transform.rotation = KeepFighterInFrame(r, mp, fp, cutM);
                 return;
             }
 
@@ -220,9 +237,54 @@ namespace ArenaRL
             float pitchDeg = Mathf.Clamp(followPitch + pitchOff, -10f, 75f);
             Vector3 right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
             Vector3 camPos = pivot + Quaternion.Euler(pitchDeg, yaw, 0f) * new Vector3(0f, 0f, -followDistance * zoom) + right * shoulderOffset;
+            camPos = KeepInArena(pivot, camPos, out float cut);
             Vector3 ahead = pivot + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * 2.5f + right * (shoulderOffset * 0.5f);
             cam.transform.position = camPos;
-            cam.transform.rotation = Quaternion.LookRotation(ahead - camPos);
+            cam.transform.rotation = KeepFighterInFrame(Quaternion.LookRotation(ahead - camPos), camPos, fp, cut);
+        }
+
+        // ---------- keep the camera inside the arena (plain geometry; the colosseum decor has no colliders) ----------
+
+        float ArenaLimit() => Mathf.Max(0.5f, match.config.arenaRadius - wallMargin);
+
+        static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
+
+        /// The arena is a circle around the origin. If `want` lies outside it (seen from above), the camera is moved back
+        /// along the line pivot -> want to where that line meets the circle, and lifted a little for each metre removed.
+        /// Solves |pivot.xz + s * d.xz| = R for the s in (0, 1] where the line leaves the circle.
+        Vector3 KeepInArena(Vector3 pivot, Vector3 want) => KeepInArena(pivot, want, out _);
+
+        /// cut = the part of the boom that was removed, 0 (none) .. 1 (all of it).
+        Vector3 KeepInArena(Vector3 pivot, Vector3 want, out float cut)
+        {
+            cut = 0f;
+            float R = ArenaLimit();
+            if (Flat(want).sqrMagnitude <= R * R) return want;
+            Vector3 d = want - pivot;
+            float a = d.x * d.x + d.z * d.z;
+            float b = 2f * (pivot.x * d.x + pivot.z * d.z);
+            float c = pivot.x * pivot.x + pivot.z * pivot.z - R * R;
+            if (a < 1e-6f || c >= 0f) return want;        // straight up/down, or the pivot itself is outside: leave it
+            float s = Mathf.Clamp01((-b + Mathf.Sqrt(b * b - 4f * a * c)) / (2f * a));
+            cut = 1f - s;
+            Vector3 p = pivot + d * s;
+            p.y += cut * d.magnitude * liftPerMeter;
+            return p;
+        }
+
+        /// After the boom was shortened and lifted, the followed fighter can drop below the bottom of the picture (QA shot
+        /// 7_wall_follow_blue, v22). Tilt the camera down, keeping its yaw, until the fighter's centre is `fighterBelowCentre`
+        /// degrees below the screen centre; never steeper than `maxPitch`. Blends in over the first 20% of shortening, so
+        /// nothing jumps when the camera first touches the wall. Unchanged when the boom was not shortened.
+        Quaternion KeepFighterInFrame(Quaternion rot, Vector3 camPos, Vector3 fighter, float cut)
+        {
+            if (cut <= 0f) return rot;
+            Vector3 e = rot.eulerAngles;
+            float pitch = Mathf.DeltaAngle(0f, e.x), yaw = e.y;
+            Vector3 to = fighter - camPos;
+            float down = Mathf.Atan2(-to.y, Mathf.Max(0.05f, Flat(to).magnitude)) * Mathf.Rad2Deg;   // + = fighter below camera
+            float need = Mathf.Min(maxPitch, Mathf.Max(pitch, down - fighterBelowCentre));
+            return Quaternion.Euler(Mathf.Lerp(pitch, need, Mathf.Clamp01(cut / 0.2f)), yaw, 0f);
         }
     }
 }

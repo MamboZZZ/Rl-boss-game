@@ -50,7 +50,7 @@ namespace ArenaRL
             }
 
             // Actions
-            var turn = BotUtil.TurnToward(o);
+            var turn = BotUtil.TurnToward(o, cfg);
             switch (state)
             {
                 case S.Block: return new FighterAction(Move.None, Strafe.None, turn, Combat.Block);
