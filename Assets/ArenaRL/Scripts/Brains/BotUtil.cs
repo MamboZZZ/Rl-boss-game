@@ -37,5 +37,12 @@ namespace ArenaRL
 
         /// Threatened by a heavy attack, which a block cannot stop (D-020).
         public static bool ThreatenedHeavy(in FighterObservation o, ArenaConfig cfg) => Threatened(o, cfg) && o.oppHeavy;
+
+        /// D-026: my light attack is in recovery and another step can follow (pressing attack now queues it).
+        public static bool ComboOpen(in FighterObservation o) =>
+            o.selfState == CombatState.Recovery && !o.selfHeavy && o.selfComboStep < ArenaConfig.ComboSteps - 1;
+
+        /// D-026: the opponent's guard is broken; it cannot act until the stagger ends.
+        public static bool OppStaggered(in FighterObservation o) => o.oppState == CombatState.Staggered;
     }
 }

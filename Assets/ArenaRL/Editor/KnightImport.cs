@@ -16,14 +16,56 @@ namespace ArenaRL.EditorTools
         /// right palm, the scabbard on the hips, the pack's clips unchanged and four katana clips added. Built by Claude.
         public const string KnightKatanaPath = "Assets/ArenaRL/Art/Katana/KnightKatana.fbx";
         public const string HelmetPath = "Assets/ArenaRL/Art/Knight/Helmet1.fbx";
+        /// D-028: the samurai on its own rig (UAL skeleton, CC0 clips [125], [126]), exported by ArtSource/tools/samurai_export.py
+        /// from ArtSource/SamuraiRig.blend with the knight's clip names, so FighterView plays it like the knight.
+        public const string SamuraiPath = "Assets/ArenaRL/Art/Samurai/Samurai.fbx";
         static readonly string[] Looping = { "Idle", "Idle_swordLeft", "Idle_swordRight", "Walking", "Run", "Run_swordRight", "Katana_Hold" };
+
+        /// Point a FighterView at the samurai. Bone names are the UAL skeleton's; phase times (s) were measured in Blender
+        /// (samurai_export.measure: the frames where the katana tip moves fastest, 30 fps). Recovery ends ~0.5 s after the
+        /// cut, not at the clip's end, and the layer then fades to the hold over ~0.2 s (the clips end in their own stance).
+        public static void AssignSamurai(FighterView view)
+        {
+            view.knightModel = AssetDatabase.LoadAssetAtPath<GameObject>(SamuraiPath);
+            view.swordModel = null; view.helmetModel = null;
+            view.toonShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/ArenaToon.shader");
+            view.knightClips = AssetDatabase.LoadAllAssetsAtPath(SamuraiPath).OfType<AnimationClip>()
+                .Where(c => !c.name.StartsWith("__preview")).ToArray();
+            view.comboWindEnd = new[] { 0.200f, 0.200f, 0.567f, 0.200f };
+            view.comboActiveEnd = new[] { 0.300f, 0.300f, 0.700f, 0.333f };
+            view.comboEnd = new[] { 0.800f, 0.800f, 1.200f, 0.833f };
+            view.heavyWindEnd = 0.333f; view.heavyActiveEnd = 0.500f; view.heavyEnd = 1.367f;
+            view.stepDodgeEnd = 0.30f; view.stepEnd = 0.467f;              // samurai_steps.py: low point held to frame 9, stance again at frame 14
+            view.legRootBone = "pelvis"; view.counterBone = "spine_01";
+            view.footLBone = "foot_l"; view.footRBone = "foot_r"; view.feetAreIK = false;
+            view.upperBodyKey = "spine_01";
+            view.attackFadeOut = 5f;
+            view.upperFollowsRefPelvis = true;
+            view.modelYaw = 180f;
+        }
+
+        /// Batch: -executeMethod ArenaRL.EditorTools.KnightImport.UseSamuraiInScene. Same in-place rule as the knight (D-021).
+        [MenuItem("ArenaRL/Knight/Use samurai in open scene")]
+        public static void UseSamuraiInScene()
+        {
+            Setup();
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+            if (!scene.path.EndsWith("Arena.unity"))
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/ArenaRL/Scenes/Arena.unity");
+            var views = Object.FindObjectsByType<FighterView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (var v in views) { AssignSamurai(v); EditorUtility.SetDirty(v); }
+            UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
+            Debug.Log($"[ArenaRL] samurai assigned to {views.Length} fighters, clips: " +
+                      string.Join(", ", views.Length > 0 ? views[0].knightClips.Select(c => c.name + "=" + c.length.ToString("0.00")) : new string[0]));
+        }
 
         /// Point a FighterView at the katana knight (scene builder, and the in-place scene update below).
         public static void AssignKnight(FighterView view)
         {
             view.knightModel = AssetDatabase.LoadAssetAtPath<GameObject>(KnightKatanaPath);
             view.swordModel = null;                                    // the katana is inside the model
-            view.helmetModel = AssetDatabase.LoadAssetAtPath<GameObject>(HelmetPath);
+            view.helmetModel = null;                                   // D-027: the samurai skin has hair, no helmet
+            view.toonShader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/ArenaToon.shader");
             view.knightClips = AssetDatabase.LoadAllAssetsAtPath(KnightKatanaPath).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview")).ToArray();
         }
@@ -82,6 +124,27 @@ namespace ArenaRL.EditorTools
                 }
                 ki.clipAnimations = kc;
                 ki.SaveAndReimport();
+            }
+
+            var sam = (ModelImporter)AssetImporter.GetAtPath(SamuraiPath);
+            if (sam != null)
+            {
+                sam.animationType = ModelImporterAnimationType.Generic;
+                sam.preserveHierarchy = true;
+                sam.isReadable = true;                                      // katana tip from its vertices
+                sam.importAnimation = true;
+                sam.importCameras = false; sam.importLights = false;
+                sam.resampleCurves = false;                                 // keep the 30 fps keys as baked
+                var sc = sam.defaultClipAnimations;
+                foreach (var c in sc)
+                {
+                    string n = Short(c.name);
+                    c.name = n;
+                    c.loopTime = Looping.Contains(n) || n == "Jump";      // samurai victory clip loops
+                    c.lockRootPositionXZ = false;
+                }
+                sam.clipAnimations = sc;
+                sam.SaveAndReimport();
             }
 
             foreach (var path in new[] { SwordPath, HelmetPath })

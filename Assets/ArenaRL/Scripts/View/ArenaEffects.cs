@@ -76,6 +76,21 @@ namespace ArenaRL
             viewB = match.fighterB.GetComponent<FighterView>();
             match.fighterA.HitLanded += (t, d, b) => OnHit(match.fighterA, t, b);
             match.fighterB.HitLanded += (t, d, b) => OnHit(match.fighterB, t, b);
+            match.fighterA.GuardBroken += () => OnGuardBreak(match.fighterA);
+            match.fighterB.GuardBroken += () => OnGuardBreak(match.fighterB);
+        }
+
+        /// Guard break (D-026): a big pale-blue burst at the broken guard, a hard shake and a low clang. The heavy hit's own
+        /// effect follows in the same step.
+        void OnGuardBreak(Fighter victim)
+        {
+            Vector3 dir = victim.Opponent != null ? victim.Opponent.transform.position - victim.transform.position : victim.transform.forward;
+            dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : victim.transform.forward;
+            Vector3 at = victim.transform.position + dir * 0.45f + Vector3.up * 0.75f;
+            Burst(sparks, at, dir, 60, new Color(0.7f, 0.9f, 1f));
+            Burst(flash, at, dir, 1, new Color(0.8f, 0.95f, 1f, 1f));
+            if (rig != null) rig.AddShake(0.3f, -dir);
+            Play(blockClips, 1f, 0.7f);
         }
 
         void OnHit(Fighter attacker, Fighter target, bool blocked)

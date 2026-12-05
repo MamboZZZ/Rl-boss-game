@@ -129,7 +129,41 @@ namespace ArenaRL
             // Hit feedback (review items 1 and 6): blue walks up to red, who holds block facing blue. A heavy goes through the
             // block, so red's armour must flash white (not the shield); a light attack is blocked, so only the shield flashes.
             yield return HitShot(match, rig, Combat.Heavy, "6_guardbreak_red");
+            yield return new WaitForSecondsRealtime(0.15f);
+            yield return Shot("8_stagger_red");                           // D-026: red's guard is broken
             yield return HitShot(match, rig, Combat.Attack, "6_blocked_red");
+
+            // Combo N1-N4 (D-026): blue presses attack every decision next to an idle red; one shot per step, mid-cut.
+            match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
+            yield return null;
+            match.fighterA.Brain = new ScriptBrain(match.config, Combat.Attack, blocker: false, spam: true);
+            match.fighterB.Brain = new HoldBrain(FighterAction.Idle);
+            rig.Side(0);
+            var comboDone = new bool[ArenaConfig.ComboSteps];
+            float comboBy = Time.realtimeSinceStartup + 12f;
+            while (System.Array.IndexOf(comboDone, false) >= 0 && Time.realtimeSinceStartup < comboBy)
+            {
+                var a = match.fighterA;
+                if (a.State == CombatState.Active && !a.AttackIsHeavy && !comboDone[a.ComboStep] && a.StateProgress > 0.4f)
+                { comboDone[a.ComboStep] = true; yield return Shot($"9_combo_N{a.ComboStep + 1}_blue"); }
+                else yield return null;
+            }
+            if (System.Array.IndexOf(comboDone, false) >= 0) Debug.LogWarning("[ArenaRL] AutoShot: combo steps missing");
+
+            // Quickstep (D-026): blue dashes left, then forward; shot at the low point.
+            foreach (var (mv, st, shot) in new[] { (Move.None, Strafe.Left, "10_quickstep_left_blue"), (Move.Forward, Strafe.None, "10_quickstep_fwd_blue") })
+            {
+                match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
+                yield return null;
+                match.fighterB.Brain = new HoldBrain(FighterAction.Idle);
+                rig.Side(0);
+                yield return new WaitForSecondsRealtime(0.4f);
+                match.fighterA.Brain = new HoldBrain(new FighterAction(mv, st, Turn.None, Combat.Dodge));
+                float stepBy = Time.realtimeSinceStartup + 4f;
+                while (!(match.fighterA.State == CombatState.Dodging && match.fighterA.StateProgress > 0.55f) && Time.realtimeSinceStartup < stepBy)
+                    yield return null;
+                yield return Shot(shot);
+            }
 
             // Follow camera at the wall (review item 4): blue walks backwards into the wall, then the AI follow camera looks
             // past blue at red. Every other point of the arena lies inward, so the unclamped camera would be behind the wall.
@@ -194,8 +228,9 @@ namespace ArenaRL
         {
             readonly ArenaConfig cfg;
             readonly Combat attack;
-            readonly bool blocker;
-            public ScriptBrain(ArenaConfig cfg, Combat attack, bool blocker) { this.cfg = cfg; this.attack = attack; this.blocker = blocker; }
+            readonly bool blocker, spam;
+            public ScriptBrain(ArenaConfig cfg, Combat attack, bool blocker, bool spam = false)
+            { this.cfg = cfg; this.attack = attack; this.blocker = blocker; this.spam = spam; }
             public string Name => "Script";
             public bool DecidesEveryStep => false;
             public void OnMatchStart(int seed) { }
@@ -204,7 +239,7 @@ namespace ArenaRL
                 var turn = BotUtil.TurnToward(o);
                 if (blocker) return new FighterAction(Move.None, Strafe.None, turn, Combat.Block);
                 bool close = o.distance <= cfg.attackRange * 0.8f;
-                bool go = close && BotUtil.Facing(o, cfg) && o.AttackReady && o.selfState == CombatState.Idle;
+                bool go = close && BotUtil.Facing(o, cfg) && (spam || (o.AttackReady && o.selfState == CombatState.Idle));
                 return new FighterAction(close ? Move.None : Move.Forward, Strafe.None, turn, go ? attack : Combat.None);
             }
         }

@@ -22,11 +22,18 @@ namespace ArenaRL
         public bool IsDead => Hp <= 0f;
         /// True while the current attack (wind-up, active, recovery) is a heavy one (D-020).
         public bool AttackIsHeavy { get; private set; }
+        /// Light combo (D-026): 0..3 = N1..N4 of the current (or last) light attack.
+        public int ComboStep { get; private set; }
 
         // Per-match statistics for the match log.
         public float DamageDealt { get; private set; }
         public int HitsLanded { get; private set; }
         public int HitsBlocked { get; private set; }
+        /// Heavy hits that broke the opponent's guard and staggered it (D-026).
+        public int GuardBreaks { get; private set; }
+
+        /// Raised on the defender when a heavy hit breaks its guard (D-026).
+        public event Action GuardBroken;
 
         /// Raised when this fighter's attack connects: (target, damage, wasBlocked).
         public event Action<Fighter, float, bool> HitLanded;
@@ -34,6 +41,8 @@ namespace ArenaRL
         CharacterController cc;
         int stateStepsLeft, stateStepsTotal;
         int attackCdSteps, dodgeCdSteps;
+        int chainStepsLeft;        // D-026: > 0 while the next light attack continues the combo
+        bool bufferedAttack;       // D-026: attack pressed during a light recovery; starts the next step when recovery ends
         bool hitApplied;
         bool requestUsed;          // attack/dodge fire once per decision, not every step the action is held
         Vector3 dodgeDirWorld;
@@ -67,8 +76,9 @@ namespace ArenaRL
             lastPos = transform.position;
             prevPos = transform.position; prevRot = transform.rotation; actFixedTime = -1f;
             AimYaw = null;
-            DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0;
+            DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0; GuardBreaks = 0;
             AttackIsHeavy = false;
+            ComboStep = 0; chainStepsLeft = 0; bufferedAttack = false;
             historyHead = -1; historyCount = 0;
             RecordSnapshot();                        // the spawn is what the opponent "remembers" for the first steps
         }
@@ -91,15 +101,21 @@ namespace ArenaRL
             prevPos = transform.position; prevRot = transform.rotation; actFixedTime = Time.fixedTime;
             if (attackCdSteps > 0) attackCdSteps--;
             if (dodgeCdSteps > 0) dodgeCdSteps--;
+            if (chainStepsLeft > 0 && (State == CombatState.Idle || State == CombatState.Blocking) && --chainStepsLeft == 0) bufferedAttack = false;
             AdvanceTimedState();
 
             var a = CurrentAction;
             if (State == CombatState.Idle || State == CombatState.Blocking)
             {
-                if (!requestUsed && (a.combat == Combat.Attack || a.combat == Combat.Heavy) && AttackAllowed)
+                bool wantLight = bufferedAttack || (!requestUsed && a.combat == Combat.Attack);
+                bool wantHeavy = !bufferedAttack && !requestUsed && a.combat == Combat.Heavy;
+                if ((wantLight || wantHeavy) && AttackAllowed)
                 {
-                    AttackIsHeavy = a.combat == Combat.Heavy;
-                    EnterTimed(CombatState.Windup, config.Steps(AttackIsHeavy ? config.heavyWindup : config.attackWindup));
+                    AttackIsHeavy = wantHeavy;
+                    // Combo (D-026): a light attack inside the chain window is the next step; anything else starts at N1.
+                    ComboStep = !AttackIsHeavy && chainStepsLeft > 0 ? ComboStep + 1 : 0;
+                    chainStepsLeft = 0; bufferedAttack = false;
+                    EnterTimed(CombatState.Windup, config.Steps(AttackIsHeavy ? config.heavyWindup : config.LightWindup(ComboStep)));
                     attackCdSteps = config.Steps(AttackIsHeavy ? config.heavyCooldown : config.attackCooldown);
                     requestUsed = true;
                 }
@@ -108,6 +124,7 @@ namespace ArenaRL
                     EnterTimed(CombatState.Dodging, config.Steps(config.dodgeDuration));
                     dodgeCdSteps = config.Steps(config.dodgeCooldown);
                     dodgeDirWorld = DodgeDirection(a);
+                    chainStepsLeft = 0; bufferedAttack = false;
                     requestUsed = true;
                 }
                 else if (a.combat == Combat.Block) State = CombatState.Blocking;
@@ -120,6 +137,13 @@ namespace ArenaRL
                 EnterTimed(CombatState.Dodging, config.Steps(config.dodgeDuration));
                 dodgeCdSteps = config.Steps(config.dodgeCooldown);
                 dodgeDirWorld = DodgeDirection(a);
+                requestUsed = true;
+            }
+            else if (State == CombatState.Recovery && !AttackIsHeavy && ComboStep < ArenaConfig.ComboSteps - 1 &&
+                     !requestUsed && a.combat == Combat.Attack)
+            {
+                // Combo input (D-026): pressing attack during a light recovery queues the next step for when recovery ends.
+                bufferedAttack = true;
                 requestUsed = true;
             }
 
@@ -139,8 +163,20 @@ namespace ArenaRL
             }
             else if (State == CombatState.Windup || State == CombatState.Recovery)
             {
-                // Slow step-in or step-back while winding up or recovering; no turning, so the hit direction stays readable.
-                // Recovery still blocks attack, block and dodge, so a missed attack can be punished.
+                // Slow step-in or step-back while winding up or recovering.
+                // D-029 (student, 2026-12-05): turning is allowed in the wind-up only, at the normal turn speed for every
+                // fighter (the player's mouse aim is limited to the same speed here), so each hit of a combo can be re-aimed.
+                // Active and recovery stay locked: the cut keeps its direction and a missed attack can still be punished.
+                if (State == CombatState.Windup)
+                {
+                    if (AimYaw.HasValue)
+                        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.Euler(0f, AimYaw.Value, 0f), config.turnSpeed * dt);
+                    else
+                    {
+                        float turn = a.turn == Turn.Left ? -1f : a.turn == Turn.Right ? 1f : 0f;
+                        transform.Rotate(0f, turn * config.turnSpeed * dt, 0f);
+                    }
+                }
                 float fwd = a.move == Move.Forward ? 1f : a.move == Move.Back ? -1f : 0f;
                 float side = a.strafe == Strafe.Right ? 1f : a.strafe == Strafe.Left ? -1f : 0f;
                 move = (transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed) * config.attackMoveMultiplier;
@@ -167,23 +203,35 @@ namespace ArenaRL
             if (Vector3.Angle(transform.forward, toTarget) > config.attackConeDegrees * 0.5f) return;
             if (Opponent.State == CombatState.Dodging) return;          // dodge = invulnerable
 
-            // A heavy attack goes through a block (guard break, D-020); a light one is reduced to chip damage.
-            bool blocked = !AttackIsHeavy && Opponent.State == CombatState.Blocking &&
+            // A heavy attack goes through a block (guard break, D-020) and staggers the defender (D-026);
+            // a light one is reduced to chip damage.
+            bool inGuard = Opponent.State == CombatState.Blocking &&
                            Vector3.Angle(Opponent.transform.forward, -toTarget) <= config.blockConeDegrees * 0.5f;
-            float dmg = (AttackIsHeavy ? config.heavyDamage : config.attackDamage) * (blocked ? config.blockDamageFactor : 1f);
+            bool blocked = !AttackIsHeavy && inGuard, guardBreak = AttackIsHeavy && inGuard;
+            float dmg = (AttackIsHeavy ? config.heavyDamage : config.LightDamage(ComboStep)) * (blocked ? config.blockDamageFactor : 1f);
             Opponent.Hp = Mathf.Max(0f, Opponent.Hp - dmg);
             hitApplied = true;
             DamageDealt += dmg;
             if (blocked) HitsBlocked++; else HitsLanded++;
             // An unblocked hit cancels the target's heavy wind-up ("light beats heavy"); its cooldown stays spent.
             if (!blocked && Opponent.State == CombatState.Windup && Opponent.AttackIsHeavy) Opponent.Interrupt();
+            if (guardBreak && !Opponent.IsDead) { Opponent.Stagger(); GuardBreaks++; }
             HitLanded?.Invoke(Opponent, dmg, blocked);
         }
 
         void Interrupt()
         {
             State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false;
+            chainStepsLeft = 0; bufferedAttack = false;
             Interrupted?.Invoke();
+        }
+
+        /// Guard broken (D-026): no action at all for staggerDuration.
+        void Stagger()
+        {
+            AttackIsHeavy = false; chainStepsLeft = 0; bufferedAttack = false;
+            EnterTimed(CombatState.Staggered, config.Steps(config.staggerDuration));
+            GuardBroken?.Invoke();
         }
 
         /// Raised when this fighter's heavy wind-up is cancelled by a hit.
@@ -197,6 +245,7 @@ namespace ArenaRL
             public float hp, progress;
             public CombatState state;
             public bool heavy;
+            public int comboStep;      // D-026: step of the current light attack, 0 otherwise
         }
 
         const int HistoryLength = 64;
@@ -210,7 +259,8 @@ namespace ArenaRL
             history[historyHead] = new Snapshot
             {
                 pos = transform.position, fwd = transform.forward, vel = Velocity, hp = Hp,
-                progress = StateProgress, state = State, heavy = AttackIsHeavy && IsAttacking
+                progress = StateProgress, state = State, heavy = AttackIsHeavy && IsAttacking,
+                comboStep = IsAttacking && !AttackIsHeavy ? ComboStep : 0
             };
             historyCount = Mathf.Min(historyCount + 1, HistoryLength);
         }
@@ -248,6 +298,8 @@ namespace ArenaRL
             o.oppState = op.state;
             o.oppStateProgress = op.progress;
             o.oppHeavy = op.heavy;
+            o.selfComboStep = IsAttacking && !AttackIsHeavy ? ComboStep : chainStepsLeft > 0 ? ComboStep + 1 : 0;
+            o.oppComboStep = op.comboStep;
             float maxDist = config.arenaRadius * 2f;
             Vector3 origin = transform.position;
             for (int r = 0; r < 6; r++)
@@ -283,14 +335,19 @@ namespace ArenaRL
 
         void AdvanceTimedState()
         {
-            if (State != CombatState.Windup && State != CombatState.Active &&
-                State != CombatState.Recovery && State != CombatState.Dodging) return;
+            if (State != CombatState.Windup && State != CombatState.Active && State != CombatState.Recovery &&
+                State != CombatState.Dodging && State != CombatState.Staggered) return;
             if (--stateStepsLeft > 0) return;
             switch (State)
             {
-                case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(AttackIsHeavy ? config.heavyActive : config.attackActive)); break;
-                case CombatState.Active: EnterTimed(CombatState.Recovery, config.Steps(AttackIsHeavy ? config.heavyRecovery : config.attackRecovery)); break;
-                default: State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false; break;
+                case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(AttackIsHeavy ? config.heavyActive : config.LightActive(ComboStep))); break;
+                case CombatState.Active: EnterTimed(CombatState.Recovery, config.Steps(AttackIsHeavy ? config.heavyRecovery : config.LightRecovery(ComboStep))); break;
+                default:
+                    // After a light attack the chain stays open for comboWindow, except after the finisher N4 (D-026).
+                    if (State == CombatState.Recovery && !AttackIsHeavy && ComboStep < ArenaConfig.ComboSteps - 1)
+                        chainStepsLeft = config.Steps(config.comboWindow);
+                    else if (State == CombatState.Recovery) { chainStepsLeft = 0; bufferedAttack = false; }
+                    State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false; break;
             }
         }
 

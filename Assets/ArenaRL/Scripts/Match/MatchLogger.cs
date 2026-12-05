@@ -24,10 +24,10 @@ namespace ArenaRL
             if (logDecisions)
             {
                 decisions = new StreamWriter(dPath, append: true);
-                if (newD) decisions.WriteLine("match,step,fighter,brain,move,strafe,turn,combat,state,hp,x,z,yaw,dist,angle_to_opp,attack_cd,dodge_cd,opp_state,heavy,opp_heavy");
+                if (newD) decisions.WriteLine("match,step,fighter,brain,move,strafe,turn,combat,state,hp,x,z,yaw,dist,angle_to_opp,attack_cd,dodge_cd,opp_state,heavy,opp_heavy,combo,opp_combo");
             }
             matches = new StreamWriter(mPath, append: true);
-            if (newM) matches.WriteLine("match,seed,swapped,brain_a,brain_b,winner,winner_brain,hp_a,hp_b,steps,dmg_a,dmg_b,hits_a,hits_b,blocked_a,blocked_b,spawn_ax,spawn_az,spawn_bx,spawn_bz");
+            if (newM) matches.WriteLine("match,seed,swapped,brain_a,brain_b,winner,winner_brain,hp_a,hp_b,steps,dmg_a,dmg_b,hits_a,hits_b,blocked_a,blocked_b,guardbreaks_a,guardbreaks_b,spawn_ax,spawn_az,spawn_bx,spawn_bz");
             Debug.Log($"[ArenaRL] Logging to {LogFolder}");
         }
 
@@ -46,7 +46,7 @@ namespace ArenaRL
                 (int)act.move, (int)act.strafe, (int)act.turn, (int)act.combat,
                 (int)f.State, F(f.Hp), F(p.x), F(p.z), F(f.transform.eulerAngles.y),
                 F(o.distance), F(o.angleToOpp), f.AttackCooldownSteps, f.DodgeCooldownSteps, (int)o.oppState,
-                o.selfHeavy ? 1 : 0, o.oppHeavy ? 1 : 0));
+                o.selfHeavy ? 1 : 0, o.oppHeavy ? 1 : 0, o.selfComboStep, o.oppComboStep));
         }
 
         public void LogMatch(MatchManager m, string winner, bool swapped, Vector3 sa, Vector3 sb, Fighter a, Fighter b)
@@ -55,7 +55,7 @@ namespace ArenaRL
             matches.WriteLine(string.Join(",",
                 m.MatchIndex, m.seed, swapped ? 1 : 0, m.BrainNameA, m.BrainNameB, winner, wb,
                 F(a.Hp), F(b.Hp), m.Step, F(a.DamageDealt), F(b.DamageDealt),
-                a.HitsLanded, b.HitsLanded, a.HitsBlocked, b.HitsBlocked,
+                a.HitsLanded, b.HitsLanded, a.HitsBlocked, b.HitsBlocked, a.GuardBreaks, b.GuardBreaks,
                 F(sa.x), F(sa.z), F(sb.x), F(sb.z)));
             matches.Flush();
             decisions?.Flush();

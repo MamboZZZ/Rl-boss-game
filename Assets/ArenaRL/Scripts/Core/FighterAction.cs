@@ -21,10 +21,11 @@ namespace ArenaRL
             new FighterAction((Move)m, (Strafe)s, (Turn)t, (Combat)c);
     }
 
-    public enum CombatState { Idle = 0, Windup = 1, Active = 2, Recovery = 3, Blocking = 4, Dodging = 5 }
+    /// Staggered (D-026): after a guard break; the fighter can do nothing until it ends.
+    public enum CombatState { Idle = 0, Windup = 1, Active = 2, Recovery = 3, Blocking = 4, Dodging = 5, Staggered = 6 }
 
     public static class CombatStates
     {
-        public const int Count = 6;
+        public const int Count = 7;
     }
 }

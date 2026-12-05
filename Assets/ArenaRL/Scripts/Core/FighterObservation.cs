@@ -18,6 +18,8 @@ namespace ArenaRL
         public CombatState selfState, oppState;
         public float oppStateProgress;   // 0..1 progress through the opponent's current timed phase
         public bool selfHeavy, oppHeavy; // the current attack is a heavy one (D-020); visible to the opponent, like its wind-up
+        public int selfComboStep;        // D-026: 0..3 = N1..N4 of my current light attack, or of the next one while the chain is open
+        public int oppComboStep;         // D-026: 0..3 of the opponent's current light attack (each step looks different), 0 otherwise
         public float[] wallRays;         // distance to wall along fixed local directions, metres
         public float timeLeftFrac;
 
@@ -29,7 +31,7 @@ namespace ArenaRL
         // Local directions of the wall rays: front, front-right, back-right, back, back-left, front-left.
         public static readonly float[] RayAngles = { 0f, 60f, 120f, 180f, 240f, 300f };
 
-        public const int VectorSize = 2 + 2 + 1 + 2 + 1 + 2 + 2 + CombatStates.Count * 2 + 1 + 2 + 6 + 1;   // 34
+        public const int VectorSize = 2 + 2 + 1 + 2 + 1 + 2 + 2 + CombatStates.Count * 2 + 1 + 2 + 2 + 6 + 1;   // 38 (D-026)
 
         /// Normalised vector for the RL agent. Scales come from the arena config so RQ3 changes stay in range.
         public void WriteTo(float[] v, ArenaConfig cfg)
@@ -47,6 +49,7 @@ namespace ArenaRL
             for (int s = 0; s < CombatStates.Count; s++) v[i++] = (int)oppState == s ? 1f : 0f;
             v[i++] = oppStateProgress;
             v[i++] = selfHeavy ? 1f : 0f; v[i++] = oppHeavy ? 1f : 0f;
+            v[i++] = selfComboStep / 3f; v[i++] = oppComboStep / 3f;
             for (int r = 0; r < 6; r++) v[i++] = wallRays[r] / diameter;
             v[i++] = timeLeftFrac;
         }

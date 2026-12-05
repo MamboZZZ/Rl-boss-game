@@ -258,6 +258,7 @@ namespace ArenaRL
             if (f.IsDead) lean = Quaternion.Euler(-80f, 0f, 0f);
             else if (s == CombatState.Dodging && speed > 0.1f)
                 lean = Quaternion.FromToRotation(Vector3.up, (Vector3.up + dir * 0.4f).normalized);
+            else if (s == CombatState.Staggered) lean = Quaternion.Euler(-15f * (1f - 0.7f * p), 0f, 0f);   // guard broken (D-026)
             if (recoil > 0f && !f.IsDead)
                 lean *= Quaternion.FromToRotation(Vector3.up, (Vector3.up + recoilDir * 0.35f * recoil).normalized);
             root.localRotation = Quaternion.Slerp(root.localRotation, lean, f.IsDead ? 1f - Mathf.Exp(-6f * dt) : k);

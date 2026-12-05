@@ -48,6 +48,21 @@ namespace ArenaRL
         [Tooltip("Shared attack cooldown after a heavy attack.")]
         public float heavyCooldown = 1.2f;
 
+        [Header("Light combo N2-N4, D-026: all values (proposed)")]
+        [Tooltip("Pressing attack again during a light attack's recovery (or within comboWindow after it) starts the next step. " +
+                 "N1 uses the light attack values above. Index 0 = N2, 1 = N3, 2 = N4 (finisher). After N4 the chain starts again at N1.")]
+        public float[] comboWindup = { 0.25f, 0.25f, 0.40f };
+        public float[] comboActive = { 0.10f, 0.10f, 0.12f };
+        public float[] comboRecovery = { 0.30f, 0.35f, 0.55f };
+        public float[] comboDamage = { 10f, 12f, 18f };
+        [Tooltip("Seconds after a light attack's recovery during which the next attack still continues the chain.")]
+        public float comboWindow = 0.3f;
+
+        [Header("Guard break, D-026 (proposed)")]
+        [Tooltip("A heavy hit on a blocking defender (inside the block cone) staggers it: no move, turn, attack, block or dodge. " +
+                 "1.2 s: just longer than the breaker's fastest light follow-up (heavy cooldown 1.2 - heavy wind-up 0.45 + light wind-up 0.3 + active 0.1 = 1.15 s), so a guard break can be punished.")]
+        public float staggerDuration = 1.2f;
+
         [Header("Reaction delay (D-020)")]
         [Tooltip("Every non-human brain sees the opponent this many seconds late. 230 ms as in Blade & Soul [9]; rounded up to whole physics steps.")]
         public float reactionDelay = 0.23f;
@@ -67,5 +82,12 @@ namespace ArenaRL
         /// 0.23 s at 0.02 s per step = 11.5 steps, rounded up to 12 (0.24 s), so the delay is never shorter than the source value.
         public int ReactionDelaySteps => reactionDelay <= 0f ? 0 : Mathf.CeilToInt(reactionDelay / Time.fixedDeltaTime - 1e-4f);
         public float LongestCooldown => Mathf.Max(attackCooldown, heavyCooldown);
+
+        /// Light combo steps (D-026): 0 = N1 (the light attack values), 1..3 = N2..N4.
+        public const int ComboSteps = 4;
+        public float LightWindup(int step) => step <= 0 ? attackWindup : comboWindup[step - 1];
+        public float LightActive(int step) => step <= 0 ? attackActive : comboActive[step - 1];
+        public float LightRecovery(int step) => step <= 0 ? attackRecovery : comboRecovery[step - 1];
+        public float LightDamage(int step) => step <= 0 ? attackDamage : comboDamage[step - 1];
     }
 }

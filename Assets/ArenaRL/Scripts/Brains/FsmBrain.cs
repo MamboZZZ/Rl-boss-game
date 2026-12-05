@@ -1,7 +1,8 @@
 namespace ArenaRL
 {
     /// Basic baseline (D-014): a finite-state machine Chase → Attack → Retreat, with Block when threatened.
-    /// D-020: a heavy attack cannot be blocked, so against one it dodges (or backs off if the dodge is on cooldown),
+    /// D-020: a heavy attack cannot be blocked, so against one it dodges (D-026 addendum: if the dodge is on cooldown it
+    /// blocks anyway and gets guard-broken; it used to back off),
     /// and it uses its own heavy attack when the opponent is blocking.
     /// Deterministic: the same situation always gives the same action.
     public class FsmBrain : IFighterBrain
@@ -27,7 +28,8 @@ namespace ArenaRL
             {
                 if (!BotUtil.ThreatenedHeavy(o, cfg)) state = S.Block;
                 else if (o.DodgeReady) state = S.Evade;
-                else { state = S.Retreat; retreatLeft = retreatDecisions; }
+                else state = S.Block;   // D-026 addendum: dodge on cooldown → it holds its guard and can be guard-broken
+
             }
             switch (state)
             {
@@ -41,6 +43,8 @@ namespace ArenaRL
                     if (BotUtil.InRange(o, cfg) && BotUtil.Facing(o, cfg) && o.AttackReady) state = S.Attack;
                     break;
                 case S.Attack:
+                    // D-026: against a staggered opponent it keeps attacking (the attack input chains the combo).
+                    if (BotUtil.OppStaggered(o) && BotUtil.InRange(o, cfg)) break;
                     if (o.selfState == CombatState.Recovery || (!o.AttackReady && o.selfState == CombatState.Idle))
                     { state = S.Retreat; retreatLeft = retreatDecisions; }
                     break;
