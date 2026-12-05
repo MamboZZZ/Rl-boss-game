@@ -609,6 +609,7 @@ MonoBehaviour:
   partMaterial: {fileID: 2100000, guid: 1ae06941e9f749c428c76fc931993744, type: 2}
   telegraphMaterial: {fileID: 2100000, guid: 90a0992a2876b0042b73b394890d3e64, type: 2}
   fxMaterial: {fileID: 2100000, guid: 3e14b95b89b55a740bf082cfc9bd7edc, type: 2}
+  slashMaterial: {fileID: 2100000, guid: edb3c9defb3ae5146a2e6aa5113a1731, type: 2}
   showSlash: 1
   firstPersonHideLayer: 9
   dodgeFlicker: 1
@@ -12831,60 +12832,58 @@ MonoBehaviour:
   fxMaterial: {fileID: 2100000, guid: 3e14b95b89b55a740bf082cfc9bd7edc, type: 2}
   dustMaterial: {fileID: 2100000, guid: 17faf0e2cf0d0724c8f4b0a87529cd83, type: 2}
   hitClips:
-  - {fileID: 8300000, guid: 6b73d115df4aa79458f84cab1d9f1f0b, type: 3}
-  - {fileID: 8300000, guid: 859b3713b7bb5b64f899f08b5577502b, type: 3}
-  - {fileID: 8300000, guid: 739a6bcf439e6454191d062a18bf4c92, type: 3}
-  - {fileID: 8300000, guid: 7be1ec44ced35b14ebd2a6287d37028a, type: 3}
-  - {fileID: 8300000, guid: 4c87775d91e27af4ba5a1f75f33b0e9f, type: 3}
+  - {fileID: 8300000, guid: ae386b6703a796d469cb68c9b93efe23, type: 3}
+  - {fileID: 8300000, guid: 56ba2a6c0feb93d4791f6b0479ce66b9, type: 3}
+  - {fileID: 8300000, guid: 82d6cd8b4a9a7f74a9a5de5271853358, type: 3}
+  - {fileID: 8300000, guid: fb2d0af0a55243f4ebdd2dcd5a994255, type: 3}
   heavyHitClips:
-  - {fileID: 8300000, guid: 00f89f89181f3f2499997c3a1cff4710, type: 3}
-  - {fileID: 8300000, guid: 8ab5105f845f938419a8ec634d258e3f, type: 3}
-  - {fileID: 8300000, guid: 056662f9f9799a949b8e00ac5e3007bb, type: 3}
-  - {fileID: 8300000, guid: 36fab50dc4d5a334097aa0d3ba01817b, type: 3}
-  - {fileID: 8300000, guid: 0343ef53136182c4e8b2b8a76ca79edb, type: 3}
+  - {fileID: 8300000, guid: b026053867c97074588c3b3f1c9676b9, type: 3}
+  - {fileID: 8300000, guid: 458b34db2784bfa49bbfa08e3f3323e8, type: 3}
+  - {fileID: 8300000, guid: a52a1dea467dc2a4183cca52ac781e87, type: 3}
+  - {fileID: 8300000, guid: b41a4a1a6817b584793d37850c624eb4, type: 3}
   blockClips:
-  - {fileID: 8300000, guid: 67df84d2bb476414db1f7bcb12099553, type: 3}
-  - {fileID: 8300000, guid: a2f695b7cf16c394288a5a2140f657b8, type: 3}
-  - {fileID: 8300000, guid: 6d306a754ec99ec4dba75859206fe939, type: 3}
-  - {fileID: 8300000, guid: 642d54e3223b39b4db99deef5bc4dc69, type: 3}
-  - {fileID: 8300000, guid: a04a8c06f0e75ae42bd69fe4af663587, type: 3}
+  - {fileID: 8300000, guid: 0971e8d6d01182f40a63699e75f3eb48, type: 3}
+  - {fileID: 8300000, guid: 1a6351d56ebc9784e9adf85cd97e6bc1, type: 3}
+  - {fileID: 8300000, guid: fd29289e199f7aa41b57a4cd77bac3f4, type: 3}
+  - {fileID: 8300000, guid: c4e5caf42349a25408321ca3b3ff0c1b, type: 3}
+  - {fileID: 8300000, guid: c99cb3cbd93d2d44cbdaad204a26d40c, type: 3}
+  - {fileID: 8300000, guid: 76e74915bbe66f84480d05b0edce7fc5, type: 3}
   swingClips:
-  - {fileID: 8300000, guid: 5e7f9f2814c37f14e965683f044ec8a0, type: 3}
-  - {fileID: 8300000, guid: a1c8080ba2c56ab4b85d29bfe3825602, type: 3}
+  - {fileID: 8300000, guid: 6a2036911f9b90642bcbdfc4f53181ff, type: 3}
+  - {fileID: 8300000, guid: 5d10780a0acf6a7459eb5a877d73a64d, type: 3}
+  - {fileID: 8300000, guid: ea8527bde284a524ca138667a47475a6, type: 3}
   dodgeClips:
   - {fileID: 8300000, guid: 278ea3a4ca821b143bfd3188d1f02198, type: 3}
   - {fileID: 8300000, guid: fb6e7686221f09a49acccf7c4ef4b18d, type: 3}
   - {fileID: 8300000, guid: a61637e892a277f4897363f49af06e77, type: 3}
   - {fileID: 8300000, guid: 382e1fa2024f52a4d8b3b4442d514def, type: 3}
   stepClips:
-  - {fileID: 8300000, guid: de0dfe86934a6884b9775b253b7cce08, type: 3}
-  - {fileID: 8300000, guid: 8aa892982d5a4334db26157f0893a9c3, type: 3}
-  - {fileID: 8300000, guid: eb395166c1871c548b0cdf8695365206, type: 3}
-  - {fileID: 8300000, guid: 5e97f3dfc21d28547a39744dd1bdd762, type: 3}
-  - {fileID: 8300000, guid: cb15748da37dc80438de69309313e332, type: 3}
-  - {fileID: 8300000, guid: 45d2b5683a20afd44a405a532222390f, type: 3}
-  - {fileID: 8300000, guid: 93862409434377f499f23f2b1962ff57, type: 3}
-  - {fileID: 8300000, guid: 048dafe5e1a4d0d47b81e1360ff893a9, type: 3}
-  - {fileID: 8300000, guid: 2e4eb95ed35a9ed48a3dc88e63bb1b5f, type: 3}
-  - {fileID: 8300000, guid: 382982969563fef4ebe41d24d63d878c, type: 3}
+  - {fileID: 8300000, guid: 69d1373e3df8dad41bfbabf50678c276, type: 3}
+  - {fileID: 8300000, guid: b4082749f9398e34592c8eb111f6650a, type: 3}
+  - {fileID: 8300000, guid: 3bbe6f562dad9db4d8a7f1866a85a840, type: 3}
   koClips:
-  - {fileID: 8300000, guid: b935da4031948de4db4eaa14841c23ac, type: 3}
-  - {fileID: 8300000, guid: b382fbe5ea116594b98384578969dfcb, type: 3}
-  - {fileID: 8300000, guid: f9a03ff0cf0d7ac4ea541584fb85b29b, type: 3}
-  - {fileID: 8300000, guid: e3a5c2dc3ff2eb5469615f155ce9d9e6, type: 3}
-  - {fileID: 8300000, guid: 7a58b2fc3cf74fb46a06b6c8308d646b, type: 3}
+  - {fileID: 8300000, guid: a90f7bf9abeb54a46a331be76a9145a4, type: 3}
+  - {fileID: 8300000, guid: 734c40ac6a8127d4d8766a1dc2e6f8be, type: 3}
+  - {fileID: 8300000, guid: fbed312723aff114aa8c1377f7f915c7, type: 3}
   windupClips:
-  - {fileID: 8300000, guid: 67df84d2bb476414db1f7bcb12099553, type: 3}
-  - {fileID: 8300000, guid: a2f695b7cf16c394288a5a2140f657b8, type: 3}
-  - {fileID: 8300000, guid: 6d306a754ec99ec4dba75859206fe939, type: 3}
-  - {fileID: 8300000, guid: 642d54e3223b39b4db99deef5bc4dc69, type: 3}
-  - {fileID: 8300000, guid: a04a8c06f0e75ae42bd69fe4af663587, type: 3}
+  - {fileID: 8300000, guid: 890c445fa704191419a29fe3cf6f1f9e, type: 3}
+  - {fileID: 8300000, guid: da815f531ef478545a847bb54596f7bf, type: 3}
+  - {fileID: 8300000, guid: a6a1620080a308444a58750eba3ba513, type: 3}
+  - {fileID: 8300000, guid: 297c51dfb281eee40a5ef78b95a32072, type: 3}
   volume: 0.8
   stepDistance: 1.3
+  ambientLoop: {fileID: 8300000, guid: 80d9e3de85c207842be71368a3e1d3e1, type: 3}
+  ambientVolume: 0.35
   glintLife: 0.14
   glintSize: 0.7
-  windupVolume: 0.35
-  windupPitch: 1.7
+  windupVolume: 0
+  windupPitch: 1
+  starMaterial: {fileID: 2100000, guid: d96fca14dd851c44e930442b46a5b344, type: 2}
+  sparkMaterial: {fileID: 2100000, guid: 5a3a84ac4e8301942bbe15bbde8016b5, type: 2}
+  ringMaterial: {fileID: 2100000, guid: d88a41c5e4ac7a5428857b801f00b9ca, type: 2}
+  puffMaterial: {fileID: 2100000, guid: 92a9f19fa66523240b25efb1ba94fad9, type: 2}
+  shardMaterial: {fileID: 2100000, guid: 7c30b9916cfca894fb0653bc1c1ca6e4, type: 2}
+  leafMaterial: {fileID: 2100000, guid: 5d3445b30c42da34e93d543cfc5aa737, type: 2}
 --- !u!114 &1448532536
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -17182,6 +17181,7 @@ MonoBehaviour:
   partMaterial: {fileID: 2100000, guid: 1ae06941e9f749c428c76fc931993744, type: 2}
   telegraphMaterial: {fileID: 2100000, guid: 90a0992a2876b0042b73b394890d3e64, type: 2}
   fxMaterial: {fileID: 2100000, guid: 3e14b95b89b55a740bf082cfc9bd7edc, type: 2}
+  slashMaterial: {fileID: 2100000, guid: edb3c9defb3ae5146a2e6aa5113a1731, type: 2}
   showSlash: 1
   firstPersonHideLayer: 10
   dodgeFlicker: 1

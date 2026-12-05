@@ -12,6 +12,8 @@ namespace ArenaRL
         public Material partMaterial;        // opaque URP Lit with emission on; colours set per part with property blocks
         public Material telegraphMaterial;   // transparent, vertex colours (Sprites/Default); used for the slash streak
         public Material fxMaterial;          // soft dot for the sword trail
+        [Tooltip("Textured sword arc (fx_slash, D-032). Empty = the plain vertex-colour streak on telegraphMaterial.")]
+        public Material slashMaterial;
         public bool showSlash = true;
         [Tooltip("Layer for head and body, hidden from this fighter's own first-person camera. -1 = Default.")]
         public int firstPersonHideLayer = -1;
@@ -38,6 +40,7 @@ namespace ArenaRL
         MeshRenderer slashR;
         Mesh slashMesh;
         Color[] slashColors;
+        Vector2[] slashUV;
         const int SlashSeg = 28;
         MaterialPropertyBlock mpb;
         float flashUntil, shieldFlashUntil, recoil, walkPhase;
@@ -149,10 +152,12 @@ namespace ArenaRL
             }
             slashMesh = new Mesh { vertices = v, triangles = tri };
             slashColors = new Color[v.Length];
+            slashUV = new Vector2[v.Length];
             slashMesh.colors = slashColors;
+            slashMesh.uv = slashUV;
             go.AddComponent<MeshFilter>().sharedMesh = slashMesh;
             slashR = go.AddComponent<MeshRenderer>();
-            slashR.sharedMaterial = telegraphMaterial;
+            slashR.sharedMaterial = slashMaterial != null ? slashMaterial : telegraphMaterial;
             slashR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             slashR.enabled = false;
         }
@@ -161,14 +166,20 @@ namespace ArenaRL
         void UpdateSlash(float sweep, float fade)
         {
             Color head = Color.Lerp(Color.white, teamColor, 0.25f);
+            bool tex = slashMaterial != null;
             for (int i = 0; i <= SlashSeg; i++)
             {
                 float u = i / (float)SlashSeg;
                 float a = u > sweep ? 0f : Mathf.Clamp01(1f - (sweep - u) * 1.6f) * fade;   // brightest at the leading edge
-                slashColors[i * 2] = new Color(head.r, head.g, head.b, 0f);
-                slashColors[i * 2 + 1] = new Color(head.r, head.g, head.b, 0.85f * a);
+                // Textured arc: the texture holds the inner-to-outer profile (v) and the streaks, stretched from the tail
+                // (u = 0) to the leading edge (u = 1) of the part drawn so far; vertex alpha still fades the tail.
+                slashColors[i * 2] = new Color(head.r, head.g, head.b, tex ? 0.9f * a : 0f);
+                slashColors[i * 2 + 1] = new Color(head.r, head.g, head.b, (tex ? 0.9f : 0.85f) * a);
+                float uu = sweep > 0.01f ? Mathf.Clamp01(u / sweep) : 0f;
+                slashUV[i * 2] = new Vector2(uu, 0f); slashUV[i * 2 + 1] = new Vector2(uu, 1f);
             }
             slashMesh.colors = slashColors;
+            if (tex) slashMesh.uv = slashUV;
         }
 
         void LateUpdate()

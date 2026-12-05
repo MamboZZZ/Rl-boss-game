@@ -1,0 +1,10 @@
+Recorded sound effects used in the game (D-033 addendum). All CC0 1.0 (public domain dedication); no credit required.
+Pages checked 2026-12-05. Clips were trimmed, made mono and level-normalised by ArtSource/tools/sfx_prepare.py;
+hit_* and heavy_* are each a synthetic katana-cut layer + a wet-towel body hit + a synthetic low thump + a quiet Kenney cloth rustle (sfx_prepare.katana_cut_set).
+
+clash_*   Still North Media (Ben Jaszczak & Brian Nelson), "Medieval sound effects - Weapon impacts": the 6 loudest takes of "Sabre Katana", "Norse Sword Katana" and "Sabre Norse Sword" Blade on Blade, each with an added ring built from its own partials and a short room tail (Sekiro-style, sfx_prepare.sekiro_clash) (192 kHz, resampled to 48 kHz) - https://opengameart.org/content/medieval-sound-effects-weapon-impacts
+step_*    TinyWorlds, "Different steps on wood, stone, leaves, gravel and mud" - https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud
+ambience_forest  TinyWorlds, "Forest Ambience" - https://opengameart.org/content/forest-ambience
+ko_*      untamedpixels, "150 Combat Sound Effects" (CC0 compilation; the melee clips are Kenney's) - https://opengameart.org/content/100-combat-sound-effects
+swing_*   Still North Media, "Medieval sound effects - Weapon Textures": the 3 takes in "Katana Swing" (192 kHz, resampled to 48 kHz) - https://opengameart.org/content/medieval-sound-effects-weapon-textures
+hit_*, heavy_*  qubodup (Iwan Gabovitch), "40 wet towel club/pound/hit/attack sounds" (a wet towel hitting a person's back), 8 takes with the most low-frequency energy - https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds . The page gives CC0 and says to ignore the licence text inside the archive (which lists MIT/zlib/BSD/Z Works, all permissive); credited here either way. Cloth layer: Kenney cloth1-4.ogg (CC0, already in Art/Audio).

@@ -23,6 +23,9 @@ namespace ArenaRL
         [Range(0f, 1f)] public float volume = 0.8f;
         [Tooltip("Metres walked between footstep sounds (proposed).")]
         public float stepDistance = 1.3f;
+        [Tooltip("Looping background (D-033: forest wind and birds), played only when the forest scenery is on. Empty = none.")]
+        public AudioClip ambientLoop;
+        [Range(0f, 1f)] public float ambientVolume = 0.35f;
 
         [Header("Wind-up onset cue (proposed values; no source for onset timing)")]
         [Tooltip("Glint lifetime in seconds at the sword tip on the first wind-up frame.")]
@@ -32,7 +35,15 @@ namespace ArenaRL
         [Range(0f, 1f)] public float windupVolume = 0.35f;
         public float windupPitch = 1.7f;
 
-        ParticleSystem sparks, flash, dust, glintA, glintB;
+        [Header("Textured effects (D-032; textures from ArtSource/tools/vfx_textures.py). Empty = the old soft dots.")]
+        public Material starMaterial;        // impact star, tint > 1
+        public Material sparkMaterial;       // hot dot, drawn stretched along its velocity
+        public Material ringMaterial;        // shockwave ring
+        public Material puffMaterial;        // 2x2 toon dust puffs, tint 1
+        public Material shardMaterial;       // guard-break shards
+        public Material leafMaterial;        // 2x2 leaves, ambient fall when the forest scenery is on (D-031)
+
+        ParticleSystem sparks, flash, dust, glintA, glintB, stars, rings, puffs, shards, leaves;
         FighterView viewA, viewB;
         CombatState lastA, lastB;
         bool deadA, deadB;
@@ -50,6 +61,7 @@ namespace ArenaRL
             dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f, dustMaterial);
             glintA = MakeGlint("GlintA");
             glintB = MakeGlint("GlintB");
+            MakeTextured();
             voices = new AudioSource[10];
             for (int i = 0; i < voices.Length; i++)
             {
@@ -72,7 +84,15 @@ namespace ArenaRL
         void Start()
         {
             if (!enabled || match == null) return;
-            viewA = match.fighterA.GetComponent<FighterView>();
+            MakeLeaves();
+            if (ambientLoop != null && GameObject.Find("ForestArena") != null)
+            {
+                var amb = gameObject.AddComponent<AudioSource>();
+                amb.clip = ambientLoop; amb.loop = true; amb.spatialBlend = 0f; amb.volume = ambientVolume * volume;
+                amb.time = Random.Range(0f, ambientLoop.length * 0.9f);     // not the same bird at every start
+                amb.Play();
+            }
+            viewA =match.fighterA.GetComponent<FighterView>();
             viewB = match.fighterB.GetComponent<FighterView>();
             match.fighterA.HitLanded += (t, d, b) => OnHit(match.fighterA, t, b);
             match.fighterB.HitLanded += (t, d, b) => OnHit(match.fighterB, t, b);
@@ -87,8 +107,12 @@ namespace ArenaRL
             Vector3 dir = victim.Opponent != null ? victim.Opponent.transform.position - victim.transform.position : victim.transform.forward;
             dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : victim.transform.forward;
             Vector3 at = victim.transform.position + dir * 0.45f + Vector3.up * 0.75f;
-            Burst(sparks, at, dir, 60, new Color(0.7f, 0.9f, 1f));
+            Color pale = new Color(0.7f, 0.9f, 1f);
+            Burst(sparks, at, dir, 60, pale);
             Burst(flash, at, dir, 1, new Color(0.8f, 0.95f, 1f, 1f));
+            Pop(stars, at, 1.5f, pale);
+            Pop(rings, at, 2.4f, pale);
+            if (shards != null) Burst(shards, at, dir, 14, new Color(0.8f, 0.93f, 1f));
             if (rig != null) rig.AddShake(0.3f, -dir);
             Play(blockClips, 1f, 0.7f);
         }
@@ -102,6 +126,9 @@ namespace ArenaRL
             bool heavy = attacker.AttackIsHeavy;
             Burst(sparks, at, dir, blocked ? 12 : heavy ? 44 : 26, c);
             Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.7f) : new Color(1f, 0.9f, 0.6f, 0.9f));
+            Pop(stars, at, blocked ? 0.8f : heavy ? 1.7f : 1.15f, blocked ? c : new Color(1f, 0.85f, 0.5f));
+            if (heavy || blocked) Pop(rings, at, blocked ? 0.9f : 1.9f, c);
+            if (heavy && !blocked) Burst(puffs, target.transform.position + Vector3.down * 0.9f, Vector3.up, 4, DustColor);
             if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f, -dir);     // along the blow
             if (blocked) Play(blockClips, 0.7f);
             else if (heavy) { Play(heavyHitClips, 1f, 0.9f); Play(hitClips, 0.6f, 0.8f); }
@@ -132,14 +159,16 @@ namespace ArenaRL
             if (f.State == CombatState.Windup && last != CombatState.Windup) OnWindupStart(f);
             if (f.State == CombatState.Dodging && last != CombatState.Dodging)
             {
-                Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
+                if (puffs != null) Burst(puffs, feet, -f.Velocity.normalized, 5, DustColor);
+                else Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
                 Play(dodgeClips, 0.7f);
             }
             if (f.State == CombatState.Active && last == CombatState.Windup)
                 Play(swingClips, f.AttackIsHeavy ? 0.9f : 0.6f, f.AttackIsHeavy ? 0.75f : 1.05f);     // heavier blade, lower whoosh
             if (f.IsDead && !wasDead)
             {
-                Burst(dust, feet, Vector3.up, 28, new Color(0.85f, 0.75f, 0.6f, 0.7f));
+                if (puffs != null) { Burst(puffs, feet, Vector3.up, 12, DustColor); Pop(rings, feet + Vector3.up * 0.3f, 3.2f, DustColor); }
+                else Burst(dust, feet, Vector3.up, 28, new Color(0.85f, 0.75f, 0.6f, 0.7f));
                 if (rig != null) rig.AddShake(0.3f, Vector3.down);
                 Play(koClips, 1f, 0.7f);
             }
@@ -165,8 +194,105 @@ namespace ArenaRL
             Play(clips, windupVolume, f.AttackIsHeavy ? windupPitch * 0.8f : windupPitch);
         }
 
+        static readonly Color DustColor = new Color(0.72f, 0.62f, 0.5f, 0.85f);
+
+        /// One camera-facing sprite (star or ring) of the given size (m), random roll, popped at pos.
+        static void Pop(ParticleSystem ps, Vector3 pos, float size, Color color)
+        {
+            if (ps == null) return;
+            var ep = new ParticleSystem.EmitParams
+            {
+                position = pos, applyShapeToPosition = false, velocity = Vector3.zero,
+                startSize = size * Random.Range(0.9f, 1.1f), startColor = color, rotation = Random.Range(0f, 360f)
+            };
+            ps.Emit(ep, 1);
+        }
+
+        /// Textured systems (D-032). Sizes, lifetimes and speeds are (proposed), set by eye.
+        void MakeTextured()
+        {
+            if (sparkMaterial != null)
+            {
+                // Streak sparks: small hot dots stretched along their velocity, faster and with more drag than the old dots.
+                var r = sparks.GetComponent<ParticleSystemRenderer>();
+                r.sharedMaterial = sparkMaterial;
+                r.renderMode = ParticleSystemRenderMode.Stretch; r.velocityScale = 0.045f; r.lengthScale = 1.2f;
+                var m = sparks.main;
+                m.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.09f);
+                m.startSpeed = new ParticleSystem.MinMaxCurve(4f, 11f);
+                m.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.38f);
+                var lv = sparks.limitVelocityOverLifetime; lv.enabled = true; lv.drag = 3f; lv.multiplyDragByParticleSize = false;
+            }
+            if (starMaterial != null)
+            {
+                stars = MakeSystem("Stars", 1f, 1f, 0.12f, 0.16f, 0f, 0f, 0f, 0f, starMaterial);
+                var sol = stars.sizeOverLifetime;          // quick pop: grows to full size, then shrinks
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.45f), new Keyframe(0.25f, 1f), new Keyframe(1f, 0.15f)));
+            }
+            if (ringMaterial != null)
+            {
+                rings = MakeSystem("Rings", 1f, 1f, 0.24f, 0.28f, 0f, 0f, 0f, 0f, ringMaterial);
+                var sol = rings.sizeOverLifetime;          // expands fast, then slows (ease out)
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.15f, 3f, 3f), new Keyframe(1f, 1f, 0f, 0f)));
+            }
+            if (shardMaterial != null)
+            {
+                shards = MakeSystem("Shards", 0.14f, 0.26f, 0.4f, 0.6f, 3.5f, 7.5f, 2.5f, 0.5f, shardMaterial);
+                var m = shards.main; m.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
+                var rot = shards.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-12f, 12f);
+                var sol = shards.sizeOverLifetime; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.6f));
+            }
+            if (puffMaterial != null)
+            {
+                puffs = MakeSystem("Puffs", 0.45f, 0.75f, 0.55f, 0.9f, 0.5f, 1.6f, -0.05f, 0.7f, puffMaterial);
+                var m = puffs.main; m.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
+                var sol = puffs.sizeOverLifetime;          // puffs swell as they fade
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.6f), new Keyframe(1f, 1.5f)));
+                SheetRandomTile(puffs);
+                var lv = puffs.limitVelocityOverLifetime; lv.enabled = true; lv.drag = 2.5f; lv.multiplyDragByParticleSize = false;
+            }
+        }
+
+        /// A 2x2 sheet: each particle keeps one random tile for its whole life.
+        static void SheetRandomTile(ParticleSystem ps)
+        {
+            var tsa = ps.textureSheetAnimation; tsa.enabled = true;
+            tsa.numTilesX = 2; tsa.numTilesY = 2; tsa.animation = ParticleSystemAnimationType.WholeSheet;
+            tsa.frameOverTime = new ParticleSystem.MinMaxCurve(0f, 0.999f); tsa.cycleCount = 1;
+        }
+
+        /// Leaves drifting down over the clearing, only when the forest scenery is on (D-031). Values (proposed).
+        void MakeLeaves()
+        {
+            if (leafMaterial == null || GameObject.Find("ForestArena") == null) return;
+            leaves = MakeSystem("Leaves", 0.12f, 0.2f, 11f, 13f, 0f, 0.2f, 0f, 0f, leafMaterial);
+            leaves.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            leaves.transform.position = new Vector3(0f, 9f, 0f);
+            var m = leaves.main; m.maxParticles = 150; m.prewarm = true;
+            m.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(new Color(0.45f, 0.6f, 0.25f), 0f), new GradientColorKey(new Color(0.75f, 0.62f, 0.3f), 1f) },
+                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            m.startColor = new ParticleSystem.MinMaxGradient(g) { mode = ParticleSystemGradientMode.RandomColor };
+            var em = leaves.emission; em.enabled = true; em.rateOverTime = 5f;
+            var sh = leaves.shape; sh.enabled = true; sh.shapeType = ParticleSystemShapeType.Box; sh.scale = new Vector3(30f, 0.1f, 30f);
+            var vel = leaves.velocityOverLifetime; vel.enabled = true; vel.space = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(0.15f, 0.35f); vel.y = new ParticleSystem.MinMaxCurve(-0.85f, -0.65f); vel.z = new ParticleSystem.MinMaxCurve(-0.1f, 0.1f);
+            var noise = leaves.noise; noise.enabled = true; noise.strength = 0.5f; noise.frequency = 0.35f; noise.scrollSpeed = 0.2f;
+            var rot = leaves.rotationOverLifetime; rot.enabled = true; rot.z = new ParticleSystem.MinMaxCurve(-2.5f, 2.5f);
+            var sol = leaves.sizeOverLifetime; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, 1f));
+            var col = leaves.colorOverLifetime;           // fade in and out so none pop
+            var fade = new Gradient();
+            fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                         new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.08f), new GradientAlphaKey(1f, 0.85f), new GradientAlphaKey(0f, 1f) });
+            col.color = fade;
+            SheetRandomTile(leaves);
+            leaves.Play();
+        }
+
         static void Burst(ParticleSystem ps, Vector3 pos, Vector3 dir, int count, Color color)
         {
+            if (ps == null) return;
             ps.transform.position = pos;
             ps.transform.rotation = dir.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(dir) : Quaternion.identity;
             var main = ps.main; main.startColor = color;
