@@ -18,7 +18,7 @@ namespace ArenaRL
             match.fighterB.HitLanded += OnHit;
         }
 
-        void OnHit(Fighter target, float dmg, bool blocked) => excitement = Mathf.Max(excitement, blocked ? 0.35f : 0.7f);
+        void OnHit(Fighter target, float dmg, bool blocked) { if (!MatchManager.Seeking) excitement = Mathf.Max(excitement, blocked ? 0.35f : 0.7f); }
 
         void Update()
         {

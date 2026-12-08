@@ -1,10 +1,12 @@
 namespace ArenaRL
 {
-    /// Basic baseline (D-014): a finite-state machine Chase → Attack → Retreat, with Block when threatened.
-    /// D-020: a heavy attack cannot be blocked, so against one it dodges (D-026 addendum: if the dodge is on cooldown it
-    /// blocks anyway and gets guard-broken; it used to back off),
-    /// and it uses its own heavy attack when the opponent is blocking.
-    /// Deterministic: the same situation always gives the same action.
+    /// Basic baseline (D-014), frozen by D-036: a finite-state machine Chase → Attack → Retreat, with Block and Evade.
+    /// - Light-attack threat: Block. Heavy-attack threat (a block cannot stop it, D-020): Evade (dodge back), or Block
+    ///   if the dodge is on cooldown, which gets it guard-broken (D-026 addendum).
+    /// - Attack: heavy against a blocking opponent (guard break), light otherwise (D-020).
+    /// - Combo (D-026, D-036): it keeps pressing attack through the light combo while the opponent is in range and
+    ///   not blocking, or while the opponent is staggered; otherwise it retreats after one hit.
+    /// Deterministic: the same situation always gives the same action. It never strafes or feints (one level, D-014).
     public class FsmBrain : IFighterBrain
     {
         public enum S { Chase, Attack, Retreat, Block, Evade }
@@ -26,10 +28,8 @@ namespace ArenaRL
             // Transitions
             if (BotUtil.Threatened(o, cfg) && state != S.Attack && state != S.Evade)
             {
-                if (!BotUtil.ThreatenedHeavy(o, cfg)) state = S.Block;
-                else if (o.DodgeReady) state = S.Evade;
-                else state = S.Block;   // D-026 addendum: dodge on cooldown → it holds its guard and can be guard-broken
-
+                if (BotUtil.ThreatenedHeavy(o, cfg) && o.DodgeReady) state = S.Evade;
+                else state = S.Block;
             }
             switch (state)
             {
@@ -43,8 +43,8 @@ namespace ArenaRL
                     if (BotUtil.InRange(o, cfg) && BotUtil.Facing(o, cfg) && o.AttackReady) state = S.Attack;
                     break;
                 case S.Attack:
-                    // D-026: against a staggered opponent it keeps attacking (the attack input chains the combo).
-                    if (BotUtil.OppStaggered(o) && BotUtil.InRange(o, cfg)) break;
+                    if (BotUtil.InRange(o, cfg) && (BotUtil.OppStaggered(o) ||
+                        (BotUtil.ComboOpen(o) && o.oppState != CombatState.Blocking))) break;   // keep the combo going
                     if (o.selfState == CombatState.Recovery || (!o.AttackReady && o.selfState == CombatState.Idle))
                     { state = S.Retreat; retreatLeft = retreatDecisions; }
                     break;

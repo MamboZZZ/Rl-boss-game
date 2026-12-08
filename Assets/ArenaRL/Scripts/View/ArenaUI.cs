@@ -1,28 +1,47 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using UnityEngine.UIElements;
 
 namespace ArenaRL
 {
-    /// Menu, HUD, pause and end-of-set screens in UI Toolkit (D-017), styled by Assets/ArenaRL/UI/Arena.uss.
-    /// Also owns the flow keys: Esc pause, - / = speed (AI vs AI), H hide HUD, F1 show controls.
+    /// Menu, HUD, pause, match summary, replay browser and end-of-set screens in UI Toolkit (D-017, D-038), styled by
+    /// Assets/ArenaRL/UI/Arena.uss. Also owns the flow keys: Esc pause, - / = speed (AI vs AI and replays), H hide HUD,
+    /// F1 show controls; in replays Space pause, Left / Right 5 s back / forward, R restart.
+    /// Game feel (D-038, view only): a short slow motion after a knock-out ([118] III-C.2), and cooldown bars ([118] III-B.4).
     [RequireComponent(typeof(UIDocument))]
     public class ArenaUI : MonoBehaviour
     {
         public MatchManager match;
         public StyleSheet styleSheet;
 
+        [Header("Knock-out slow motion, menu modes only (D-038, proposed)")]
+        [Range(0.05f, 1f)] public float koSlowScale = 0.3f;
+        [Tooltip("Real seconds of slow motion after a knock-out.")]
+        public float koSlowSeconds = 1.2f;
+        [Tooltip("Real seconds after a match ends before its summary appears (the result banner shows first).")]
+        public float summaryDelay = 1.6f;
+        [Tooltip("AI vs AI sets: the next match starts by itself after this many seconds of summary.")]
+        public float aiAutoNext = 6f;
+
         readonly GameSetup setup = new GameSetup();
         static readonly int[] MatchChoices = { 1, 3, 5, 0 };
         static readonly float[] Speeds = { 1f, 2f, 4f };
-        int speedIndex;
-        bool paused, hudHidden;
-        float hintUntil, bannerUntil, trailA = 1f, trailB = 1f;
-        bool wasRunning;
+        static readonly float[] ReplaySpeeds = { 0.25f, 0.5f, 1f, 2f, 4f };
+        const int ReplayJumpSteps = 250;       // 5 s at 0.02 s per step
+        int speedIndex, replaySpeedIndex = 2;
+        bool paused, hudHidden, browsing, replayPaused;
+        float hintUntil, bannerUntil, trailA = 1f, trailB = 1f, endedAt = -1f, summaryShownAt;
+        bool wasRunning, flowWasRunning, summaryBuilt;
+        string browseRun;
+        string browserMessage = "";
 
-        VisualElement root, menuLayer, menuCard, pauseLayer, overLayer, overCard, hud, divider;
+        VisualElement root, menuLayer, menuCard, pauseLayer, overLayer, overCard, summaryLayer, summaryCard, browserLayer, hud, divider;
         Label nameA, nameB, brainA, brainB, hpTextA, hpTextB, timer, setLine, score, speedLabel, banner, hint;
         VisualElement fillA, fillB, trailElA, trailElB;
+        readonly VisualElement[] cdRow = new VisualElement[2], atkFill = new VisualElement[2], dodgeFill = new VisualElement[2];
+        readonly int[] atkTotal = { 1, 1 }, lastAtkCd = { 0, 0 };
 
         public bool Paused => paused;
 
@@ -33,13 +52,21 @@ namespace ArenaRL
             root.pickingMode = PickingMode.Ignore;
             BuildHud();
             menuLayer = Layer("layer menu-overlay");
+            browserLayer = Layer("layer overlay");
             pauseLayer = Layer("layer overlay");
+            summaryLayer = Layer("layer overlay");
             overLayer = Layer("layer overlay");
             BuildMenu();
             BuildPause();
-            overCard = new VisualElement(); overCard.AddToClassList("card"); overCard.AddToClassList("small");
+            overCard = new VisualElement(); overCard.AddToClassList("card"); overCard.AddToClassList("summary");
             overLayer.Add(overCard);
-            if (match != null) match.SetStarted += _ => { hintUntil = Time.unscaledTime + 8f; };
+            summaryCard = new VisualElement(); summaryCard.AddToClassList("card"); summaryCard.AddToClassList("summary");
+            summaryLayer.Add(summaryCard);
+            if (match != null)
+            {
+                match.HoldBetweenMatches = match.useMenu;
+                match.SetStarted += _ => { hintUntil = Time.unscaledTime + 8f; };
+            }
         }
 
         // ---------- flow ----------
@@ -49,26 +76,73 @@ namespace ArenaRL
             if (match == null || root == null) return;
             if (!match.useMenu) { root.style.display = DisplayStyle.None; return; }   // headless / quick tests: no UI
 
+            // A match just ended: remember when, for the knock-out slow motion and the summary.
+            if (flowWasRunning && !match.Running && !match.InMenu) { endedAt = Time.unscaledTime; summaryBuilt = false; }
+            if (match.Running) endedAt = -1f;
+            flowWasRunning = match.Running;
+            bool summaryTime = endedAt >= 0f && Time.unscaledTime >= endedAt + summaryDelay;
+
             if (!match.InMenu)
             {
-                if (Input.GetKeyDown(KeyCode.Escape)) SetPaused(!paused);
+                if (match.IsReplay) ReplayKeys();
+                else
+                {
+                    if (Input.GetKeyDown(KeyCode.Escape)) SetPaused(!paused);
+                    if (IsAiOnly && !paused)
+                    {
+                        if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) speedIndex = Mathf.Max(0, speedIndex - 1);
+                        if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) speedIndex = Mathf.Min(Speeds.Length - 1, speedIndex + 1);
+                    }
+                    if (match.AwaitingNext && summaryTime && !paused &&
+                        (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) ||
+                         (IsAiOnly && summaryBuilt && Time.unscaledTime >= summaryShownAt + aiAutoNext)))
+                        Next();
+                }
                 if (Input.GetKeyDown(KeyCode.H)) hudHidden = !hudHidden;
                 if (Input.GetKeyDown(KeyCode.F1)) hintUntil = Time.unscaledTime > hintUntil ? Time.unscaledTime + 8f : 0f;
-                if (IsAiOnly && !paused)
-                {
-                    if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) speedIndex = Mathf.Max(0, speedIndex - 1);
-                    if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) speedIndex = Mathf.Min(Speeds.Length - 1, speedIndex + 1);
-                }
-                Time.timeScale = paused ? 0f : IsAiOnly ? Speeds[speedIndex] : 1f;
+                Time.timeScale = CurrentTimeScale();
             }
 
-            Show(menuLayer, match.InMenu);
+            Show(menuLayer, match.InMenu && !browsing);
+            Show(browserLayer, match.InMenu && browsing);
             Show(pauseLayer, !match.InMenu && paused);
-            bool over = !match.InMenu && !paused && match.SetOver;
+
+            bool over = !match.InMenu && !paused && match.SetOver && summaryTime;
             if (over && overLayer.style.display == DisplayStyle.None) BuildSetOver();
             Show(overLayer, over);
+
+            bool between = !match.InMenu && !paused && summaryTime && (match.AwaitingNext || (match.IsReplay && match.ReplayDone));
+            if (between && !summaryBuilt) { BuildSummary(); summaryBuilt = true; summaryShownAt = Time.unscaledTime; }
+            Show(summaryLayer, between);
+
             Show(hud, !match.InMenu && !hudHidden);
             if (!match.InMenu) UpdateHud();
+        }
+
+        float CurrentTimeScale()
+        {
+            if (paused || (match.IsReplay && replayPaused)) return 0f;
+            float s = match.IsReplay ? ReplaySpeeds[replaySpeedIndex] : IsAiOnly ? Speeds[speedIndex] : 1f;
+            bool ko = endedAt >= 0f && !match.LastByTimeout && Time.unscaledTime < endedAt + koSlowSeconds;
+            return ko ? s * koSlowScale : s;
+        }
+
+        void ReplayKeys()
+        {
+            if (Input.GetKeyDown(KeyCode.Escape)) { ExitReplay(); return; }
+            if (Input.GetKeyDown(KeyCode.Space)) replayPaused = !replayPaused;
+            if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) replaySpeedIndex = Mathf.Max(0, replaySpeedIndex - 1);
+            if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) replaySpeedIndex = Mathf.Min(ReplaySpeeds.Length - 1, replaySpeedIndex + 1);
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) Seek(match.Step - ReplayJumpSteps);
+            if (Input.GetKeyDown(KeyCode.RightArrow)) Seek(match.Step + ReplayJumpSteps);
+            if (Input.GetKeyDown(KeyCode.R)) Seek(0);
+        }
+
+        void Seek(int step)
+        {
+            match.SeekTo(step);
+            endedAt = -1f; flowWasRunning = match.Running; summaryBuilt = false;
+            if (match.ReplayDone) endedAt = Time.unscaledTime - summaryDelay;   // jumped to the end: summary at once
         }
 
         bool IsAiOnly => match.Setup != null && match.Setup.mode == GameMode.AIvAI;
@@ -76,7 +150,7 @@ namespace ArenaRL
         void SetPaused(bool p)
         {
             paused = p;
-            Time.timeScale = p ? 0f : IsAiOnly ? Speeds[speedIndex] : 1f;
+            Time.timeScale = CurrentTimeScale();
             BlurFocus();
         }
 
@@ -85,6 +159,12 @@ namespace ArenaRL
             speedIndex = 0; paused = false;
             BlurFocus();                       // so Space / Tab in the fight do not press a hidden button
             match.BeginSet(setup);
+        }
+
+        void Next()
+        {
+            BlurFocus();
+            match.NextMatch();
         }
 
         void BlurFocus() => root?.focusController?.focusedElement?.Blur();
@@ -127,7 +207,7 @@ namespace ArenaRL
             menuCard.Add(Text("BEST OF", "section"));
             int mi = Array.IndexOf(MatchChoices, setup.matches);
             menuCard.Add(Segmented(new[] { "1", "3", "5", "Endless" }, mi < 0 ? 1 : mi, i => { setup.matches = MatchChoices[i]; BuildMenu(); }));
-            menuCard.Add(Text("MATCH LOGS", "section"));
+            menuCard.Add(Text("MATCH LOGS (also needed for replays)", "section"));
             menuCard.Add(Segmented(new[] { "On", "Off" }, setup.writeLogs ? 0 : 1, i => { setup.writeLogs = i == 0; BuildMenu(); }));
 
             menuCard.Add(Text(ControlsText(setup.mode), "controls"));
@@ -135,6 +215,7 @@ namespace ArenaRL
             var start = Button("START", "primary", StartSet);
             start.SetEnabled(ok);
             menuCard.Add(start);
+            menuCard.Add(Button("Replays", "ghost", () => OpenBrowser(null)));
 #if !UNITY_EDITOR
             menuCard.Add(Button("Quit", "ghost", Application.Quit));
 #endif
@@ -157,7 +238,78 @@ namespace ArenaRL
             return seg;
         }
 
-        // ---------- pause and end of set ----------
+        // ---------- replay browser (D-038) ----------
+
+        /// Opens the replay browser on the run list (menu button; AutoShot).
+        public void OpenReplays() => OpenBrowser(null);
+
+        void OpenBrowser(string run)
+        {
+            browsing = true; browseRun = run;
+            BuildBrowser();
+        }
+
+        void BuildBrowser()
+        {
+            browserLayer.Clear();
+            var card = new VisualElement(); card.AddToClassList("card");
+            browserLayer.Add(card);
+            card.Add(Text(browseRun == null ? "REPLAYS" : RunTitle(browseRun), "card-title"));
+            card.Add(Text(browseRun == null
+                ? "Recent runs from MatchLogs. A replay re-runs the match from its seed; a human's input is replayed from its recording."
+                : "Pick a match.", "card-sub"));
+            if (browserMessage != "") { card.Add(Text(browserMessage, "warn")); browserMessage = ""; }
+
+            var list = new ScrollView(); list.AddToClassList("replay-list");
+            card.Add(list);
+            if (browseRun == null)
+            {
+                var runs = ReplayFile.Runs();
+                if (runs.Count == 0) list.Add(Text("No logged runs yet. Play a set with match logs on.", "card-sub"));
+                foreach (var r in runs)
+                {
+                    var rows = ReplayFile.Matches(r);
+                    string who = rows.Count > 0 ? $"{rows[0]["brain_a"]} vs {rows[0]["brain_b"]}" : "";
+                    string folder = r;
+                    list.Add(Button($"{RunTitle(r)}    {who}    {rows.Count} match{(rows.Count == 1 ? "" : "es")}", "list-btn", () => OpenBrowser(folder)));
+                }
+            }
+            else
+            {
+                foreach (var row in ReplayFile.Matches(browseRun))
+                {
+                    var rw = row;
+                    string res = row["winner"] == "A" ? "BLUE wins" : row["winner"] == "B" ? "RED wins" : "draw";
+                    float secs = row.Int("steps") * Time.fixedDeltaTime;
+                    list.Add(Button($"#{row.Index + 1}   {row["brain_a"]} vs {row["brain_b"]}   {res}   {secs:0} s   HP {row["hp_a"]} / {row["hp_b"]}",
+                        "list-btn", () => StartReplay(browseRun, rw)));
+                }
+            }
+            card.Add(Button(browseRun == null ? "Back" : "All runs", "ghost", () =>
+            {
+                if (browseRun == null) { browsing = false; } else OpenBrowser(null);
+            }));
+        }
+
+        static string RunTitle(string folder) => Path.GetFileName(folder);
+
+        void StartReplay(string folder, ReplayFile.MatchRow row)
+        {
+            BlurFocus();
+            if (!match.BeginReplay(folder, row, out string err)) { browserMessage = err; OpenBrowser(folder); return; }
+            browsing = false; replayPaused = false; replaySpeedIndex = 2; paused = false;
+            endedAt = -1f; summaryBuilt = false;
+        }
+
+        void ExitReplay()
+        {
+            string run = match.ReplayFolder;
+            replayPaused = false;
+            match.ShowMenu();
+            OpenBrowser(run);
+        }
+
+        // ---------- pause, summary and end of set ----------
 
         void BuildPause()
         {
@@ -169,16 +321,92 @@ namespace ArenaRL
             pauseLayer.Add(card);
         }
 
+        /// Between matches of a set, and at the end of a replay.
+        void BuildSummary()
+        {
+            summaryCard.Clear();
+            AddResultTitle(summaryCard, match.LastWinner, match.LastByTimeout);
+            if (match.IsReplay)
+            {
+                string check = match.ReplayMatchesLog == true ? "Same result as the log." : "Differs from the log (the game has changed since).";
+                summaryCard.Add(Text("REPLAY · " + check + (match.ReplayWarning != "" ? "\n" + match.ReplayWarning : ""),
+                    match.ReplayMatchesLog == true ? "card-sub" : "warn"));
+            }
+            else summaryCard.Add(Text($"{Side(true)}  {match.WinsA} : {match.WinsB}  {Side(false)}" + (match.Draws > 0 ? $"   ({match.Draws} draw)" : ""), "card-sub"));
+            summaryCard.Add(StatsTable());
+            if (match.IsReplay)
+            {
+                summaryCard.Add(Button("Watch again", "primary", () => Seek(0)));
+                summaryCard.Add(Button("Back to replays", "ghost", ExitReplay));
+            }
+            else
+            {
+                summaryCard.Add(Button(IsAiOnly ? $"Next match (starts in {aiAutoNext:0} s)" : "Next match  (Enter)", "primary", Next));
+                summaryCard.Add(Button("Main menu", "ghost", match.ShowMenu));
+            }
+        }
+
         void BuildSetOver()
         {
             overCard.Clear();
-            string title = match.WinsA > match.WinsB ? "BLUE WINS" : match.WinsB > match.WinsA ? "RED WINS" : "DRAW";
+            string title = match.WinsA > match.WinsB ? "BLUE WINS THE SET" : match.WinsB > match.WinsA ? "RED WINS THE SET" : "DRAWN SET";
             var t = Text(title, "card-title");
             t.style.color = match.WinsA > match.WinsB ? new Color(0.47f, 0.67f, 1f) : match.WinsB > match.WinsA ? new Color(1f, 0.49f, 0.43f) : new Color(0.96f, 0.77f, 0.39f);
             overCard.Add(t);
-            overCard.Add(Text($"{match.BrainNameA}  {match.WinsA} : {match.WinsB}  {match.BrainNameB}" + (match.Draws > 0 ? $"\n{match.Draws} draw(s)" : ""), "card-sub"));
+            overCard.Add(Text($"{Side(true)}  {match.WinsA} : {match.WinsB}  {Side(false)}" + (match.Draws > 0 ? $"\n{match.Draws} draw(s)" : ""), "card-sub"));
+            overCard.Add(Text("LAST MATCH · " + (match.LastByTimeout ? "TIME" : "K.O."), "section"));
+            overCard.Add(StatsTable());
             overCard.Add(Button("Play again", "primary", () => { BlurFocus(); match.RestartSet(); }));
+            string folder = match.LastLogFolder;
+            if (folder != null)
+                overCard.Add(Button("Watch last match", "ghost", () =>
+                {
+                    var rows = ReplayFile.Matches(folder);
+                    if (rows.Count > 0) StartReplay(folder, rows[rows.Count - 1]);
+                }));
             overCard.Add(Button("Main menu", "ghost", match.ShowMenu));
+        }
+
+        string Side(bool a) => DisplayName(a ? match.BrainNameA : match.BrainNameB, a ? "BLUE" : "RED");
+
+        void AddResultTitle(VisualElement card, string winner, bool timeout)
+        {
+            string text = (timeout ? "TIME · " : "K.O. · ") + (winner == "A" ? "BLUE WINS" : winner == "B" ? "RED WINS" : "DRAW");
+            var t = Text(text, "card-title");
+            t.style.color = winner == "A" ? new Color(0.47f, 0.67f, 1f) : winner == "B" ? new Color(1f, 0.49f, 0.43f) : new Color(0.96f, 0.77f, 0.39f);
+            card.Add(t);
+        }
+
+        /// Both fighters' numbers from the match that just ended (Fighter counters, D-038).
+        VisualElement StatsTable()
+        {
+            var a = match.fighterA; var b = match.fighterB;
+            var table = new VisualElement(); table.AddToClassList("stats");
+            void Row(string label, string va, string vb)
+            {
+                var r = new VisualElement(); r.AddToClassList("stat-row");
+                var l1 = Text(va, "stat-val"); l1.AddToClassList("blue");
+                var l2 = Text(label, "stat-label");
+                var l3 = Text(vb, "stat-val"); l3.AddToClassList("red");
+                r.Add(l1); r.Add(l2); r.Add(l3);
+                table.Add(r);
+            }
+            string Acc(Fighter f)
+            {
+                int n = f.LightAttacks + f.HeavyAttacks;
+                return n == 0 ? "0 / 0" : $"{f.HitsLanded} / {n}  ({100f * f.HitsLanded / n:0}%)";
+            }
+            Row("", Side(true), Side(false));
+            Row("HP left", $"{a.Hp:0}", $"{b.Hp:0}");
+            Row("Damage dealt", $"{a.DamageDealt:0}", $"{b.DamageDealt:0}");
+            Row("Clean hits / attacks", Acc(a), Acc(b));
+            Row("Hits blocked by opponent", $"{a.HitsBlocked}", $"{b.HitsBlocked}");
+            Row("Heavy attacks", $"{a.HeavyAttacks}", $"{b.HeavyAttacks}");
+            Row("Guard breaks", $"{a.GuardBreaks}", $"{b.GuardBreaks}");
+            Row("Dodges", $"{a.Dodges}", $"{b.Dodges}");
+            Row("Longest combo", a.BestCombo == 0 ? "-" : $"N{a.BestCombo}", b.BestCombo == 0 ? "-" : $"N{b.BestCombo}");
+            Row("Match time", $"{match.Step * Time.fixedDeltaTime:0.0} s", "");
+            return table;
         }
 
         // ---------- HUD ----------
@@ -190,12 +418,14 @@ namespace ArenaRL
             divider = new VisualElement(); divider.AddToClassList("divider"); hud.Add(divider);
 
             var top = new VisualElement(); top.AddToClassList("topbar"); top.pickingMode = PickingMode.Ignore; hud.Add(top);
-            top.Add(FighterCard(true, out nameA, out brainA, out fillA, out trailElA, out hpTextA));
+            var ca = FighterCard(true, out nameA, out brainA, out fillA, out trailElA, out hpTextA); ca.Add(CooldownRow(0, true));
+            top.Add(ca);
             var center = new VisualElement(); center.AddToClassList("centerbox");
             timer = Text("60", "timer"); setLine = Text("", "setline"); score = Text("", "score"); speedLabel = Text("", "speed");
             center.Add(timer); center.Add(setLine); center.Add(score); center.Add(speedLabel);
             top.Add(center);
-            top.Add(FighterCard(false, out nameB, out brainB, out fillB, out trailElB, out hpTextB));
+            var cb = FighterCard(false, out nameB, out brainB, out fillB, out trailElB, out hpTextB); cb.Add(CooldownRow(1, false));
+            top.Add(cb);
 
             banner = Text("", "banner"); hud.Add(banner);
             hint = Text("", "hint"); hud.Add(hint);
@@ -214,6 +444,40 @@ namespace ArenaRL
             return card;
         }
 
+        /// Attack and dodge cooldown bars (D-038, [118] III-B.4): full and bright when ready.
+        VisualElement CooldownRow(int side, bool left)
+        {
+            var row = new VisualElement(); row.AddToClassList("cdrow"); row.AddToClassList(left ? "left" : "right");
+            VisualElement Bar(string label, out VisualElement fill)
+            {
+                var box = new VisualElement(); box.AddToClassList("cdbox");
+                box.Add(Text(label, "cdlabel"));
+                var bar = new VisualElement(); bar.AddToClassList("cdbar");
+                fill = new VisualElement(); fill.AddToClassList("cdfill");
+                bar.Add(fill); box.Add(bar);
+                return box;
+            }
+            row.Add(Bar("ATTACK", out atkFill[side]));
+            row.Add(Bar("DODGE", out dodgeFill[side]));
+            cdRow[side] = row;
+            return row;
+        }
+
+        void UpdateCooldowns(int side, Fighter f, bool visible)
+        {
+            cdRow[side].style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+            if (!visible) return;
+            int atk = f.AttackCooldownSteps;
+            if (atk > lastAtkCd[side]) atkTotal[side] = atk;      // a new attack: its own cooldown length (light or heavy)
+            lastAtkCd[side] = atk;
+            float a = atk == 0 ? 1f : 1f - atk / (float)Mathf.Max(1, atkTotal[side]);
+            float d = 1f - f.DodgeCooldownSteps / (float)match.config.Steps(match.config.dodgeCooldown);
+            atkFill[side].style.width = Length.Percent(a * 100f);
+            dodgeFill[side].style.width = Length.Percent(d * 100f);
+            atkFill[side].EnableInClassList("ready", atk == 0);
+            dodgeFill[side].EnableInClassList("ready", f.DodgeCooldownSteps == 0);
+        }
+
         void UpdateHud()
         {
             var cfg = match.config;
@@ -230,33 +494,51 @@ namespace ArenaRL
             hpTextA.text = $"{match.fighterA.Hp:0} / {cfg.maxHp:0}";
             hpTextB.text = $"{match.fighterB.Hp:0} / {cfg.maxHp:0}";
 
+            // Cooldowns: a human sees only their own (the bots do not see the opponent's either); spectators see both.
+            bool pvai = match.Setup != null && match.Setup.mode == GameMode.PvAI && !match.IsReplay;
+            int human = match.brainA == BrainType.Player ? 0 : 1;
+            UpdateCooldowns(0, match.fighterA, !pvai || human == 0);
+            UpdateCooldowns(1, match.fighterB, !pvai || human == 1);
+
             float secondsLeft = Mathf.Max(0f, (match.MaxSteps - match.Step) * Time.fixedDeltaTime);
             timer.text = Mathf.CeilToInt(secondsLeft).ToString();
             timer.EnableInClassList("low", secondsLeft <= 10f && match.Running);
-            setLine.text = match.matchesToRun > 1 ? $"BEST OF {match.matchesToRun} · MATCH {Mathf.Min(match.MatchIndex + 1, match.matchesToRun)}"
-                         : match.matchesToRun == 1 ? "SINGLE MATCH" : $"MATCH {match.MatchIndex + 1}";
-            score.text = $"{match.WinsA} : {match.WinsB}";
-            speedLabel.text = IsAiOnly ? $"SPEED {Speeds[speedIndex]:0}x   (- / =)" : "";
+            if (match.IsReplay)
+            {
+                setLine.text = $"REPLAY · MATCH {match.MatchIndex + 1}" + (replayPaused ? " · PAUSED" : "");
+                score.text = "";
+                speedLabel.text = $"SPEED {ReplaySpeeds[replaySpeedIndex]:0.##}x   (- / =)";
+            }
+            else
+            {
+                setLine.text = match.matchesToRun > 1 ? $"BEST OF {match.matchesToRun} · MATCH {Mathf.Min(match.MatchIndex + 1, match.matchesToRun)}"
+                             : match.matchesToRun == 1 ? "SINGLE MATCH" : $"MATCH {match.MatchIndex + 1}";
+                score.text = $"{match.WinsA} : {match.WinsB}";
+                speedLabel.text = IsAiOnly ? $"SPEED {Speeds[speedIndex]:0}x   (- / =)" : "";
+            }
 
             // Banner: FIGHT at the start of each match, the result at the end.
             if (match.Running && !wasRunning) bannerUntil = Time.unscaledTime + 0.9f;
             wasRunning = match.Running;
             banner.RemoveFromClassList("blue"); banner.RemoveFromClassList("red"); banner.RemoveFromClassList("gold");
-            if (!match.Running && match.LastResult != "" && !match.SetOver)
+            bool summaryUp = summaryLayer.style.display == DisplayStyle.Flex || overLayer.style.display == DisplayStyle.Flex;
+            if (!match.Running && match.LastResult != "" && !summaryUp)
             {
                 bool blue = match.LastWinner == "A", red = match.LastWinner == "B";
-                banner.text = (match.LastByTimeout ? "TIME · " : "") + (blue ? "BLUE WINS" : red ? "RED WINS" : "DRAW");
+                banner.text = (match.LastByTimeout ? "TIME · " : "K.O. · ") + (blue ? "BLUE WINS" : red ? "RED WINS" : "DRAW");
                 banner.AddToClassList(blue ? "blue" : red ? "red" : "gold");
                 banner.style.opacity = 1f;
             }
-            else if (match.Running && Time.unscaledTime < bannerUntil)
+            else if (match.Running && Time.unscaledTime < bannerUntil && match.Step < 60)
             {
                 banner.text = "FIGHT"; banner.AddToClassList("gold"); banner.style.opacity = 1f;
             }
             else banner.style.opacity = 0f;
 
             var mode = match.Setup != null ? match.Setup.mode : GameMode.PvAI;
-            hint.text = ControlsText(mode) + "   ·   H hide HUD   F1 controls";
+            hint.text = match.IsReplay
+                ? "Space pause   ← / → 5 s back / forward   R restart   - / = speed   0 overview   1 / 2 follow   Esc back"
+                : ControlsText(mode) + "   ·   H hide HUD   F1 controls";
             hint.style.opacity = Time.unscaledTime < hintUntil ? 1f : 0f;
         }
 

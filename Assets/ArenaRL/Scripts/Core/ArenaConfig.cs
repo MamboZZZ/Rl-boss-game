@@ -19,7 +19,8 @@ namespace ArenaRL
         [Header("Fighter")]
         public float maxHp = 100f;
         public float moveSpeed = 4f;
-        public float strafeSpeed = 3f;
+        [Tooltip("Sideways speed; equal to moveSpeed so every direction is the same (D-035).")]
+        public float strafeSpeed = 4f;
         [Tooltip("Degrees per second.")]
         public float turnSpeed = 270f;
         [Tooltip("Speed multiplier while blocking.")]

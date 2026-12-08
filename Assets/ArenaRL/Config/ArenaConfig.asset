@@ -17,7 +17,7 @@ MonoBehaviour:
   matchSeconds: 60
   maxHp: 100
   moveSpeed: 4
-  strafeSpeed: 3
+  strafeSpeed: 4
   turnSpeed: 270
   blockMoveMultiplier: 0.5
   attackDamage: 10

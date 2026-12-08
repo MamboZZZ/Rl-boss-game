@@ -189,6 +189,31 @@ namespace ArenaRL
             match.BeginSet(new GameSetup { mode = GameMode.PvAI, aiA = BrainType.FSM, matches = 0, writeLogs = false });
             yield return new WaitForSecondsRealtime(2.5f);
             yield return Shot("4_player_vs_ai");
+
+            // D-038: summary between matches, replay HUD, replay end card, replay browser.
+            var ui = FindAnyObjectByType<ArenaUI>();
+            match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.FSM, aiB = BrainType.BTWR, matches = 3, writeLogs = true });
+            float endBy = Time.realtimeSinceStartup + 90f;
+            while (!match.AwaitingNext && Time.realtimeSinceStartup < endBy) yield return null;
+            yield return new WaitForSecondsRealtime(ui.summaryDelay + 0.5f);
+            yield return Shot("10_summary");
+            string runFolder = match.LastLogFolder;
+            var rows = runFolder != null ? ReplayFile.Matches(runFolder) : new System.Collections.Generic.List<ReplayFile.MatchRow>();
+            if (rows.Count > 0 && match.BeginReplay(runFolder, rows[0], out string err))
+            {
+                rig.Follow(-1, CameraView.ThirdPerson);
+                yield return new WaitForSecondsRealtime(2f);
+                yield return Shot("11_replay_hud");
+                match.SeekTo(int.MaxValue);
+                yield return new WaitForSecondsRealtime(ui.summaryDelay + 0.5f);
+                yield return Shot("12_replay_end");
+                Debug.Log($"[ArenaRL] AutoShot replay check: {match.ReplayMatchesLog}");
+            }
+            else Debug.LogWarning("[ArenaRL] AutoShot: no replay");
+            match.ShowMenu();
+            ui.OpenReplays();
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("13_replay_browser");
             Application.Quit();
         }
 

@@ -1,6 +1,6 @@
 # Samurai skin v3 on the new rig (D-028 draft): same design as samurai.py v2 (D-027 addendum), rebuilt for the stylized
 # UAL-based rig in SamuraiRig.blend (samurai_rig.py), in metres, in the rig's own space (faces -Y, left = +X, up = +Z).
-# Head, face and hair keep the v2 shapes: they are built in the v2 head's coordinates and mapped onto the new head with
+# Head and hair keep the v2 shapes (face v4, D-037): they are built in the v2 head's coordinates and mapped onto the new head with
 # one scale (HEAD_MAP). Hands are the reference body's hands (BodyProxy), with their finger weights, so the UAL finger
 # animation closes them around the sword. Haori skirt panels and sleeves have their own bones; Copy Rotation constraints
 # make the panels follow the thighs (baked into the clips on export). Every shape number is (proposed), picked by eye.
@@ -116,34 +116,66 @@ HC, HR = Vector((0, 0.0, 4.72)), Vector((0.62, 0.6, 0.68))
 NEW_HC = Vector((0, -0.006, 1.795))
 HEAD_MAP = Matrix.Translation(NEW_HC) @ Matrix.Diagonal((0.14, 0.16, 0.18, 1)) @ Matrix.Translation(-HC)   # head 0.17 × 0.19 × 0.245 m
 
+# Face v4 (D-037, student asked for a more handsome face): the male anime face rules of [151] and [152] (drawing
+# tutorials, web): narrower, more horizontal eyes with a lifted outer corner and minimal lashes; thicker, straighter brows
+# close above the eyes; a longer face with straight cheek-to-chin lines, a visible jaw corner and a squared chin; a nose
+# with a bridge, its bottom just above 1/4 of the head height from the chin; a wider, straighter mouth a third of the way
+# from the nose to the chin. Every number is (proposed), picked by eye against those rules.
+CHIN_Z, JAW_Z, JAW_W, CHIN_W = 3.9, 4.3, 0.45, 0.14      # v2 head units
+def ell_w(z): return HR.x * math.sqrt(max(0.0, 1 - ((z - HC.z) / HR.z) ** 2))
+def face_w(z):                                              # half-width of the lower face: ellipse → jaw corner → chin
+    if z >= 4.55: return ell_w(z)
+    if z >= JAW_Z: return ell_w(4.55) + (JAW_W - ell_w(4.55)) * (4.55 - z) / (4.55 - JAW_Z)
+    return JAW_W + (CHIN_W - JAW_W) * (JAW_Z - z) / (JAW_Z - CHIN_Z)
 head = ellipsoid(HC, HR, 24, 16)
 for v in head.verts:
     if v.co.z < 4.55:
-        t = min(1.0, (4.55 - v.co.z) / 0.6)
-        v.co.x *= 1 - 0.28 * t
+        e = ell_w(v.co.z)
+        z2 = 4.55 - (4.55 - v.co.z) * (4.55 - CHIN_Z) / (4.55 - (HC.z - HR.z))
+        v.co.x = v.co.x * face_w(z2) / e if e > 1e-6 else 0.0
+        t = min(1.0, (4.55 - z2) / 0.6)
         if v.co.y < 0: v.co.y *= 1 - 0.12 * t
+        v.co.z = z2
+head.normal_update()
 hadd(head, "Skin")
-def face_point(x, z, out=0.0):
-    u = (x / HR.x) ** 2 + ((z - HC.z) / HR.z) ** 2
-    y = -HR.y * math.sqrt(max(0.0, 1 - u))
-    p = Vector((x, y, z)); n = Vector((x / HR.x ** 2, y / HR.y ** 2, (z - HC.z) / HR.z ** 2)).normalized()
+from mathutils.bvhtree import BVHTree
+HEAD_BVH = BVHTree.FromBMesh(head)
+def surf(x, z, out=0.0):
+    """Front surface of the shaped head at (x, z), plus its normal."""
+    hit = HEAD_BVH.ray_cast(Vector((x, -3.0, z)), Vector((0, 1, 0)))
+    p, n = hit[0], hit[1]
+    if n.y > 0: n = -n
     return p + n * out, n
+def tilt(bm, c, n, ang):                                    # turn a flat face part about its own normal
+    bmesh.ops.rotate(bm, cent=c, matrix=Matrix.Rotation(ang, 3, n), verts=bm.verts)
+EYE_Z = 4.655
 for sx in (1, -1):
-    c, n = face_point(0.22 * sx, 4.62)
-    yaw = math.atan2(n.x, -n.y)
-    hadd(ellipsoid(c + n * 0.004, (0.125, 0.022, 0.15), 12, 8, yaw), "EyeWhite")
-    hadd(ellipsoid(c + n * 0.018 + Vector((-0.012 * sx, 0, -0.01)), (0.08, 0.02, 0.112), 12, 8, yaw), "Iris")
-    hadd(ellipsoid(c + n * 0.03 + Vector((-0.012 * sx, 0, -0.02)), (0.042, 0.012, 0.06), 8, 6, yaw), "Eyes")
-    hadd(ellipsoid(c + n * 0.042 + Vector((0.03 * sx, 0, 0.045)), (0.026, 0.01, 0.028), 6, 4, yaw), "EyeWhite")
-    lash = [face_point(0.22 * sx + dx * sx, 4.62 + dz, 0.02)[0] for dx, dz in ((-0.13, 0.08), (-0.05, 0.15), (0.05, 0.155), (0.14, 0.1), (0.17, 0.06))]
-    hadd(strand(lash, [0.03, 0.035, 0.035, 0.03, 0.012], lambda p: (p - HC), 0.4, 6), "Eyes")
-    brow = [face_point(0.22 * sx + dx * sx, z, 0.02)[0] for dx, z in ((-0.12, 4.84), (0.0, 4.9), (0.12, 4.88))]
-    hadd(strand(brow, [0.022, 0.026, 0.012], lambda p: (p - HC), 0.4, 6), "Hair")
+    c, n = surf(0.22 * sx, EYE_Z)
+    yaw = math.atan2(n.x, -n.y); lift = math.radians(7) * sx       # outer corner up
+    parts = [
+        (ellipsoid(c + n * 0.004, (0.135, 0.022, 0.078), 12, 8, yaw), "EyeWhite"),
+        (ellipsoid(c + n * 0.018 + Vector((-0.012 * sx, 0, 0.004)), (0.064, 0.02, 0.07), 12, 8, yaw), "Iris"),
+        (ellipsoid(c + n * 0.03 + Vector((-0.012 * sx, 0, 0.0)), (0.03, 0.012, 0.042), 8, 6, yaw), "Eyes"),
+        (ellipsoid(c + n * 0.042 + Vector((0.016 * sx, 0, 0.026)), (0.017, 0.01, 0.017), 6, 4, yaw), "EyeWhite"),
+    ]
+    for bm, m in parts: tilt(bm, c, n, lift); hadd(bm, m)
+    rot = Matrix.Rotation(lift, 3, n)
+    def onface(dx, dz, out):
+        q = c + rot @ Vector((dx * sx * math.cos(yaw), 0, dz))
+        return surf(q.x, q.z, out)[0]
+    lid = [onface(dx, dz, 0.022) for dx, dz in ((-0.14, 0.03), (-0.07, 0.07), (0.02, 0.083), (0.1, 0.07), (0.16, 0.035), (0.19, 0.012))]
+    hadd(strand(lid, [0.014, 0.02, 0.022, 0.022, 0.016, 0.006], lambda p: (p - HC), 0.4, 6), "Eyes")      # upper lid line
+    low = [onface(dx, dz, 0.018) for dx, dz in ((0.02, -0.074), (0.08, -0.06), (0.12, -0.038))]
+    hadd(strand(low, [0.004, 0.007, 0.003], lambda p: (p - HC), 0.4, 6), "Eyes")                           # short lower lid
+    brow = [surf(0.22 * sx + dx * sx, z, 0.022)[0] for dx, z in ((-0.15, 4.775), (-0.05, 4.8), (0.06, 4.81), (0.15, 4.8), (0.19, 4.78))]
+    hadd(strand(brow, [0.03, 0.034, 0.032, 0.022, 0.008], lambda p: (p - HC), 0.4, 6), "Hair")
     hadd(ellipsoid((0.6 * sx, 0.02, 4.6), (0.05, 0.12, 0.16), 8, 6), "Skin")
-nose, nn = face_point(0.0, 4.47, -0.005)
-hadd(ellipsoid(nose + nn * 0.02, (0.03, 0.03, 0.04), 8, 6), "Skin")
-mouth = [Vector((x, -0.468 - 0.02 * (1 - abs(x) / 0.06), z)) for x, z in ((-0.06, 4.335), (0.0, 4.325), (0.06, 4.335))]
-hadd(strand(mouth, [0.012, 0.014, 0.012], (0, -1, 0), 0.5, 6), "Eyes")
+bridge = [surf(0.0, z, -0.012 + 0.012 * (4.5 - z) / 0.15)[0] for z in (4.5, 4.44, 4.38, 4.35)]
+hadd(strand(bridge, [0.007, 0.011, 0.014, 0.013], (1, 0, 0), 0.8, 6), "Skin")                               # nose bridge
+tip, tn = surf(0.0, 4.34, -0.004)
+hadd(ellipsoid(tip, (0.024, 0.018, 0.022), 8, 6), "Skin")                                                   # nose tip
+mouth = [surf(x, z, 0.008)[0] for x, z in ((-0.085, 4.2), (-0.03, 4.194), (0.03, 4.194), (0.085, 4.2))]
+hadd(strand(mouth, [0.008, 0.012, 0.012, 0.008], (0, -1, 0), 0.5, 6), "Eyes")
 CAP_C, CAP_R = Vector((0, 0.1, 4.9)), Vector((0.67, 0.64, 0.63))
 hadd(ellipsoid(CAP_C, CAP_R, 24, 14), "Hair")
 out_of_head = lambda p: (p - CAP_C)
@@ -181,7 +213,7 @@ add(strand(pts, [0.02, 0.028, 0.031, 0.03, 0.027, 0.022, 0.016, 0.009, 0.002], (
 for sx in (1, -1):
     pts = bezier(tie + Vector((0.006 * sx, 0.005, -0.005)), tie + Vector((0.03 * sx, 0.09, -0.08)), tie + Vector((0.028 * sx, 0.07, -0.22)), 6)
     add(strand(pts, [0.012, 0.014, 0.012, 0.009, 0.005, 0.001], (1, 0, 0), 0.6, 6), "Hair", ["Head", "hair_tail_01", "hair_tail_02"])
-add(tube((0, 0.0, 1.585), (0, -0.006, 1.72), 0.056, 0.05, n=12), "Skin", ["neck_01", "Head"])
+add(tube((0, 0.0, 1.585), (0, -0.006, 1.72), 0.048, 0.042, n=12), "Skin", ["neck_01", "Head"])   # D-037: about the pupil distance [151]
 
 # ---------- torso: kimono with crossed collar, open-front haori with lapels, hem band and back crest, obi ----------
 TORSO = ["pelvis", "spine_01", "spine_02", "spine_03"]

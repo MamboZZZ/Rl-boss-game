@@ -31,6 +31,11 @@ namespace ArenaRL
         public int HitsBlocked { get; private set; }
         /// Heavy hits that broke the opponent's guard and staggered it (D-026).
         public int GuardBreaks { get; private set; }
+        /// Post-match summary only (D-038): attacks started, dodges, and the longest light combo that landed (1..4).
+        public int LightAttacks { get; private set; }
+        public int HeavyAttacks { get; private set; }
+        public int Dodges { get; private set; }
+        public int BestCombo { get; private set; }
 
         /// Raised on the defender when a heavy hit breaks its guard (D-026).
         public event Action GuardBroken;
@@ -77,6 +82,7 @@ namespace ArenaRL
             prevPos = transform.position; prevRot = transform.rotation; actFixedTime = -1f;
             AimYaw = null;
             DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0; GuardBreaks = 0;
+            LightAttacks = HeavyAttacks = Dodges = BestCombo = 0;
             AttackIsHeavy = false;
             ComboStep = 0; chainStepsLeft = 0; bufferedAttack = false;
             historyHead = -1; historyCount = 0;
@@ -91,8 +97,17 @@ namespace ArenaRL
         public void Decide(FighterObservation obs)
         {
             CurrentAction = Brain.Decide(obs);
-            AimYaw = Brain is PlayerBrain pb ? pb.AimYaw : null;
+            AimYaw = Brain is IAimSource aim ? aim.AimYaw : null;
             requestUsed = false;
+        }
+
+        /// D-035 (student, 2026-12-08): the same speed in every direction. The input direction is normalised first, so a
+        /// diagonal (forward + strafe) is not faster than straight; strafeSpeed equals moveSpeed by default.
+        Vector3 Planar(float fwd, float side)
+        {
+            var d = new Vector2(side, fwd);
+            if (d.sqrMagnitude > 1f) d.Normalize();
+            return transform.forward * (d.y * config.moveSpeed) + transform.right * (d.x * config.strafeSpeed);
         }
 
         /// Step 2: timers, state changes and movement.
@@ -117,6 +132,7 @@ namespace ArenaRL
                     chainStepsLeft = 0; bufferedAttack = false;
                     EnterTimed(CombatState.Windup, config.Steps(AttackIsHeavy ? config.heavyWindup : config.LightWindup(ComboStep)));
                     attackCdSteps = config.Steps(AttackIsHeavy ? config.heavyCooldown : config.attackCooldown);
+                    if (AttackIsHeavy) HeavyAttacks++; else LightAttacks++;
                     requestUsed = true;
                 }
                 else if (!requestUsed && a.combat == Combat.Dodge && DodgeAllowed)
@@ -125,6 +141,7 @@ namespace ArenaRL
                     dodgeCdSteps = config.Steps(config.dodgeCooldown);
                     dodgeDirWorld = DodgeDirection(a);
                     chainStepsLeft = 0; bufferedAttack = false;
+                    Dodges++;
                     requestUsed = true;
                 }
                 else if (a.combat == Combat.Block) State = CombatState.Blocking;
@@ -137,6 +154,7 @@ namespace ArenaRL
                 EnterTimed(CombatState.Dodging, config.Steps(config.dodgeDuration));
                 dodgeCdSteps = config.Steps(config.dodgeCooldown);
                 dodgeDirWorld = DodgeDirection(a);
+                Dodges++;
                 requestUsed = true;
             }
             else if (State == CombatState.Recovery && !AttackIsHeavy && ComboStep < ArenaConfig.ComboSteps - 1 &&
@@ -158,7 +176,7 @@ namespace ArenaRL
                 }
                 float fwd = a.move == Move.Forward ? 1f : a.move == Move.Back ? -1f : 0f;
                 float side = a.strafe == Strafe.Right ? 1f : a.strafe == Strafe.Left ? -1f : 0f;
-                move = transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed;
+                move = Planar(fwd, side);
                 if (State == CombatState.Blocking) move *= config.blockMoveMultiplier;
             }
             else if (State == CombatState.Windup || State == CombatState.Recovery)
@@ -179,7 +197,7 @@ namespace ArenaRL
                 }
                 float fwd = a.move == Move.Forward ? 1f : a.move == Move.Back ? -1f : 0f;
                 float side = a.strafe == Strafe.Right ? 1f : a.strafe == Strafe.Left ? -1f : 0f;
-                move = (transform.forward * fwd * config.moveSpeed + transform.right * side * config.strafeSpeed) * config.attackMoveMultiplier;
+                move = Planar(fwd, side) * config.attackMoveMultiplier;
             }
             else if (State == CombatState.Dodging)
             {
@@ -213,6 +231,7 @@ namespace ArenaRL
             hitApplied = true;
             DamageDealt += dmg;
             if (blocked) HitsBlocked++; else HitsLanded++;
+            if (!blocked && !AttackIsHeavy) BestCombo = Mathf.Max(BestCombo, ComboStep + 1);
             // An unblocked hit cancels the target's heavy wind-up ("light beats heavy"); its cooldown stays spent.
             if (!blocked && Opponent.State == CombatState.Windup && Opponent.AttackIsHeavy) Opponent.Interrupt();
             if (guardBreak && !Opponent.IsDead) { Opponent.Stagger(); GuardBreaks++; }

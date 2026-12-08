@@ -119,3 +119,91 @@ def contact_sheet(path, out_dir):
         tile[:hh, :ww, :3] = a[..., :3] * a[..., 3:4] + 0.12 * (1 - a[..., 3:4]); tiles.append(tile)
     row = np.hstack(tiles)
     save("fx_contact", row, out_dir); return path
+
+# ---- 2026-12-08: painted sword smear and an animated hit flipbook (student: "effects drawn as images and layered on the
+# attack"; decisions.md D-034). Separate rng so the textures above stay as they were. Shapes (proposed), set by eye.
+#   fx_smear_body  u = age along the smear (0 = at the blade now, 1 = oldest), v = blade root -> tip. Alpha is also the
+#                  erosion order for ArenaRL/FxErode (a texel shows while alpha > age): dry-brush fibres of different
+#                  strength, strongest near the tip, so the stroke breaks into strands and thins toward its tail.
+#   fx_smear_core  the bright cutting edge (the core mesh covers v 0.62..1 of the blade): a sharp band near the tip.
+#   fx_hit_sheet   4x2 flipbook, 8 frames of an anime impact: flash -> star with long spikes -> spikes break into speed
+#                  lines on an expanding ring -> fragments. Guilty Gear Xrd's hit effects are 2D pictures switching every
+#                  frame (GDC 2015 talk, Q&A).
+rng2 = np.random.default_rng(23)
+
+def _fibres(v, n, wmin, wmax, lo, hi):
+    """Sum of n soft horizontal strands across v with random strength (lo..hi); each strand fades in from a random u."""
+    a = np.zeros_like(v)
+    for _ in range(n):
+        vc = rng2.uniform(0.0, 1.0); w = rng2.uniform(wmin, wmax); g = rng2.uniform(lo, hi)
+        a = np.maximum(a, g * np.exp(-((v - vc) / w) ** 2))
+    return a
+
+def smear_body(w=512, h=128):
+    u, v = grid(w, h)
+    tipward = 0.25 + 0.75 * smooth(0.0, 0.92, v) ** 0.8                       # stronger toward the tip
+    f = _fibres(v[:, :1], 26, 0.012, 0.05, 0.35, 1.0)[:, :1] * np.ones_like(u)  # strands along u
+    wob = 0.9 + 0.1 * np.sin(u * 23.0 + v * 40.0)                              # slight unevenness along the stroke
+    a = np.clip((0.35 + 0.65 * f) * tipward * wob, 0, 1)
+    a *= smooth(0.0, 0.03, u)                                                  # no hard seam at the blade
+    a *= smooth(1.0, 0.985, v) * smooth(0.0, 0.06, v)
+    g = 0.82 + 0.18 * v                                                        # a little brighter at the tip
+    return np.dstack([g, g, g, a])
+
+def smear_core(w=512, h=64):
+    u, v = grid(w, h)
+    vv = 0.62 + 0.38 * v                                                       # this texture is sampled at v in 0.62..1
+    band = np.exp(-((vv - 0.94) / 0.035) ** 2)
+    f = 0.6 + 0.4 * _fibres(v[:, :1], 8, 0.02, 0.06, 0.4, 1.0)[:, :1] * np.ones_like(u)
+    a = np.clip(band * f, 0, 1) * smooth(0.0, 0.02, u)
+    return np.dstack([np.ones_like(a)] * 3 + [a])
+
+def hit_frame(n, k):
+    """Frame k of 8: 0 flash, 1-3 star grows, 4-6 spikes break into lines on a ring, 7 fragments."""
+    x, y = grid(n, n); dx, dy = x - 0.5, y - 0.5; r = np.hypot(dx, dy) * 2; th = np.arctan2(dy, dx)
+    t = k / 7.0; a = np.zeros_like(r)
+    if k == 0:
+        a = np.exp(-(r / 0.35) ** 2) + 0.5 * np.exp(-(r / 0.7) ** 2)
+    angs = [i * 2 * math.pi / 10 + 0.17 * math.sin(i * 7.1) for i in range(10)]
+    lens = [0.95 if i % 2 == 0 else 0.6 for i in range(10)]
+    if 1 <= k <= 3:
+        grow = 0.45 + 0.55 * (k / 3.0)
+        for ang, L in zip(angs, lens):
+            d = np.abs((th - ang + math.pi) % (2 * math.pi) - math.pi)
+            Lk = L * grow; wdt = 0.2 * (1 - np.clip(r / Lk, 0, 1)) + 1e-3
+            a = np.maximum(a, np.exp(-(d * np.maximum(r, 0.05) / (wdt * 0.3)) ** 2) * (r < Lk))
+        a = np.maximum(a, np.exp(-(r / (0.3 - 0.06 * k)) ** 2))
+    if 4 <= k <= 6:
+        inner = 0.35 + 0.18 * (k - 4); outer = inner + 0.45 - 0.1 * (k - 4)
+        for ang, L in zip(angs, lens):
+            d = np.abs((th - ang + math.pi) % (2 * math.pi) - math.pi)
+            seg = smooth(inner, inner + 0.05, r) * smooth(outer, outer - 0.05, r)
+            a = np.maximum(a, np.exp(-(d * r / 0.012) ** 2) * seg * (1.0 - 0.25 * (k - 4)))
+        ring_r = 0.55 + 0.15 * (k - 4)
+        a = np.maximum(a, 0.7 * (1 - 0.3 * (k - 4)) * np.exp(-((r - ring_r) / 0.025) ** 2))
+    if k == 7:
+        for ang in angs[::2]:
+            cx, cy = 0.5 + 0.42 * math.cos(ang), 0.5 + 0.42 * math.sin(ang)
+            a = np.maximum(a, 0.6 * np.exp(-(np.hypot(x - cx, y - cy) / 0.025) ** 2))
+    a = np.clip(a, 0, 1) * smooth(1.0, 0.96, r)
+    return np.dstack([np.ones_like(a)] * 3 + [a])
+
+def hit_sheet(n=256):
+    """4 columns x 2 rows; Unity's texture sheet animation reads frames from the top-left, row by row."""
+    top = np.hstack([hit_frame(n, k) for k in range(4)]); bottom = np.hstack([hit_frame(n, k) for k in range(4, 8)])
+    return np.vstack([bottom, top])                                            # Blender rows start at the bottom
+
+NEW_2026_12_08 = {"fx_smear_body": smear_body, "fx_smear_core": smear_core, "fx_hit_sheet": hit_sheet}
+
+def make_new(out_dir):
+    return {k: save(k, f(), out_dir) for k, f in NEW_2026_12_08.items()}
+
+def preview_new(out_dir):
+    """The new textures on a dark background (for the student)."""
+    tiles = []
+    for k, f in NEW_2026_12_08.items():
+        arr = f(); h, w = arr.shape[:2]; bg = np.zeros((h, w, 4), np.float32); bg[..., 3] = 1
+        bg[..., :3] = arr[..., :3] * arr[..., 3:4] + 0.1 * (1 - arr[..., 3:4])
+        pad = np.zeros((h, 1024, 4), np.float32); pad[..., 3] = 1; pad[..., :3] = 0.1; pad[:, :min(w, 1024)] = bg[:, :1024]
+        tiles.append(pad)
+    return save("fx_new_preview", np.vstack(tiles[::-1]), out_dir)

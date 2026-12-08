@@ -343,7 +343,7 @@ namespace ArenaRL
         // Runs inside the physics step (Fighter.ResolveHits), so it only sets flags; LateUpdate does the work.
         void OnOpponentHit(Fighter target, float damage, bool blocked)
         {
-            if (target != f) return;
+            if (target != f || MatchManager.Seeking) return;
             hitPending = true;
             hitPendingBlocked = blocked;
         }

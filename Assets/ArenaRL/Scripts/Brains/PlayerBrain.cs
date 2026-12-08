@@ -6,7 +6,7 @@ namespace ArenaRL
     /// Mouse aim (D-021, Player vs AI): the CameraRig sets AimYaw from the mouse every frame and the fighter faces it directly
     /// (Fighter.AimYaw). Only the human gets this; it is never used in training or evaluation, where both sides are AI.
     /// Without mouse aim (quick Editor tests), autoFace turns toward the opponent with the bots' discrete turn action.
-    public class PlayerBrain : IFighterBrain
+    public class PlayerBrain : IFighterBrain, IAimSource
     {
         public bool autoFace = true;
         /// Camera yaw in degrees while mouse aim is on; null otherwise.

@@ -551,31 +551,34 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1b3cdfa271b36194a872e696d6984bdb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ArenaRL.FighterView
-  knightModel: {fileID: 919132149155446097, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
+  knightModel: {fileID: 919132149155446097, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
   swordModel: {fileID: 0}
   helmetModel: {fileID: 0}
   knightClips:
-  - {fileID: -5158815920486169434, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -5599952502030384470, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -9142257399152685523, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4892292581690322661, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4958541500733174720, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -2361624308284930833, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 1288984886463573407, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 3345517015779767349, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 5956821678472245903, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -5012237184089623837, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -902946319837884401, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 7141086878589743012, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 3053681455058787956, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4817914930513807823, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 4411058570295450409, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 4492678105296646518, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -909438540265105581, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
+  - {fileID: -5158815920486169434, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -5599952502030384470, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -9142257399152685523, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4892292581690322661, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4958541500733174720, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -2361624308284930833, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 1288984886463573407, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 3345517015779767349, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 5956821678472245903, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -5012237184089623837, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -902946319837884401, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 7141086878589743012, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 3053681455058787956, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4817914930513807823, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 4411058570295450409, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 4492678105296646518, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -909438540265105581, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
   knightHeight: 1.95
   swordLength: 1.5
   swordGripEuler: {x: 0, y: 0, z: 0}
   toonShader: {fileID: 4800000, guid: 47e0468f0bc0714428b27a14fc5ab5e5, type: 3}
+  smearBodyMaterial: {fileID: 2100000, guid: 6f25c9a41a807ee499261f47c8aee875, type: 2}
+  smearCoreMaterial: {fileID: 2100000, guid: e244562d51031924e9470e034c23e33d, type: 2}
+  springBones: 1
   comboWindEnd:
   - 0.2
   - 0.2
@@ -11354,6 +11357,7 @@ MonoBehaviour:
   liftPerMeter: 0.3
   fighterBelowCentre: 20
   maxPitch: 75
+  openSceneryRadius: 12
 --- !u!81 &1265609248
 AudioListener:
   m_ObjectHideFlags: 0
@@ -12884,6 +12888,7 @@ MonoBehaviour:
   puffMaterial: {fileID: 2100000, guid: 92a9f19fa66523240b25efb1ba94fad9, type: 2}
   shardMaterial: {fileID: 2100000, guid: 7c30b9916cfca894fb0653bc1c1ca6e4, type: 2}
   leafMaterial: {fileID: 2100000, guid: 5d3445b30c42da34e93d543cfc5aa737, type: 2}
+  hitSheetMaterial: {fileID: 2100000, guid: 29b03dd73a092314c9170977b2d3c23b, type: 2}
 --- !u!114 &1448532536
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -12898,6 +12903,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ArenaRL.ArenaUI
   match: {fileID: 1448532538}
   styleSheet: {fileID: 7433441132597879392, guid: 466f3512a3aa574479f7faecfc5f40e4, type: 3}
+  koSlowScale: 0.3
+  koSlowSeconds: 1.2
+  summaryDelay: 1.6
+  aiAutoNext: 6
 --- !u!114 &1448532537
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -12943,11 +12952,17 @@ MonoBehaviour:
     maxRepeat: 2
     threatBlock: 0.5
     threatDodge: 0.3
+    threatDodgeSide: 0.2
     threatBackstep: 0.2
     heavyDodge: 0.5
+    heavyDodgeSide: 0.3
     heavyBackstep: 0.3
     heavyInterrupt: 0.2
     heavyBlock: 0.2
+    vsBlockHeavy: 0.5
+    vsBlockFeint: 0.2
+    vsBlockStrafeL: 0.15
+    vsBlockStrafeR: 0.15
     attackNow: 0.45
     attackHeavy: 0.15
     attackStrafeL: 0.15
@@ -17123,31 +17138,34 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1b3cdfa271b36194a872e696d6984bdb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ArenaRL.FighterView
-  knightModel: {fileID: 919132149155446097, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
+  knightModel: {fileID: 919132149155446097, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
   swordModel: {fileID: 0}
   helmetModel: {fileID: 0}
   knightClips:
-  - {fileID: -5158815920486169434, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -5599952502030384470, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -9142257399152685523, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4892292581690322661, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4958541500733174720, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -2361624308284930833, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 1288984886463573407, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 3345517015779767349, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 5956821678472245903, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -5012237184089623837, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -902946319837884401, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 7141086878589743012, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 3053681455058787956, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -4817914930513807823, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 4411058570295450409, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: 4492678105296646518, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
-  - {fileID: -909438540265105581, guid: 140c84e6fde51084dadcc7ff911db0db, type: 3}
+  - {fileID: -5158815920486169434, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -5599952502030384470, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -9142257399152685523, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4892292581690322661, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4958541500733174720, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -2361624308284930833, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 1288984886463573407, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 3345517015779767349, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 5956821678472245903, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -5012237184089623837, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -902946319837884401, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 7141086878589743012, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 3053681455058787956, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -4817914930513807823, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 4411058570295450409, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: 4492678105296646518, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
+  - {fileID: -909438540265105581, guid: 6d82008a5e5f3234b867e88b75a30300, type: 3}
   knightHeight: 1.95
   swordLength: 1.5
   swordGripEuler: {x: 0, y: 0, z: 0}
   toonShader: {fileID: 4800000, guid: 47e0468f0bc0714428b27a14fc5ab5e5, type: 3}
+  smearBodyMaterial: {fileID: 2100000, guid: 6f25c9a41a807ee499261f47c8aee875, type: 2}
+  smearCoreMaterial: {fileID: 2100000, guid: e244562d51031924e9470e034c23e33d, type: 2}
+  springBones: 1
   comboWindEnd:
   - 0.2
   - 0.2

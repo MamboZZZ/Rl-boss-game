@@ -44,5 +44,9 @@ namespace ArenaRL
 
         /// D-026: the opponent's guard is broken; it cannot act until the stagger ends.
         public static bool OppStaggered(in FighterObservation o) => o.oppState == CombatState.Staggered;
+
+        /// D-036: the side with more room to the wall (sum of the two side wall rays), for a sideways dodge or step.
+        public static Strafe OpenSide(in FighterObservation o) =>
+            o.wallRays[1] + o.wallRays[2] >= o.wallRays[4] + o.wallRays[5] ? Strafe.Right : Strafe.Left;
     }
 }

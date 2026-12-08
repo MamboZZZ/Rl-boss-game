@@ -34,6 +34,9 @@ namespace ArenaRL
         public float fighterBelowCentre = 20f;
         [Tooltip("Steepest downward tilt allowed for that, in degrees.")]
         public float maxPitch = 75f;
+        [Tooltip("With the colosseum off (forest clearing, D-031) the camera may go past the rope up to this radius: the ground is flat to 15 m and nothing inside 12 m is taller than 1.6 m (lanterns 10.2 m, bushes 10-14 m). In the player's camera only the boom shortens there; no lift or tilt.")]
+        public float openSceneryRadius = 12f;
+        bool walled = true;                    // the colosseum is active: keep the camera inside its wall
 
         Camera cam;
         ArenaUI menu;
@@ -57,6 +60,7 @@ namespace ArenaRL
         {
             if (match != null) match.SetStarted += Configure;
             menu = match != null ? match.GetComponent<ArenaUI>() : null;
+            walled = GameObject.Find("Colosseum") != null;   // Find returns active objects only
         }
 
         bool PlayerMode => match.Setup != null && match.Setup.mode == GameMode.PvAI && !match.InMenu;
@@ -221,9 +225,11 @@ namespace ArenaRL
                 // Over the shoulder; the screen centre looks where the fighter will face. Near the wall the boom is shorter
                 // and the camera tilts down (yaw unchanged, so the aim stays the same) to keep the fighter in frame.
                 var r = Quaternion.Euler(followPitch * 0.5f + aimPitch, aimYaw, 0f);
-                Vector3 mp = KeepInArena(pivot, pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom), out float cutM);
+                // In the open forest only the boom shortens and the mouse keeps the pitch, as Cinemachine's third-person rig
+                // pulls the camera in front of obstacles ([150]); lift and tilt stay for the colosseum wall.
+                Vector3 mp = KeepInArena(pivot, pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom), out float cutM, walled);
                 cam.transform.position = mp;
-                cam.transform.rotation = KeepFighterInFrame(r, mp, fp, cutM);
+                cam.transform.rotation = walled ? KeepFighterInFrame(r, mp, fp, cutM) : r;
                 return;
             }
 
@@ -245,7 +251,7 @@ namespace ArenaRL
 
         // ---------- keep the camera inside the arena (plain geometry; the colosseum decor has no colliders) ----------
 
-        float ArenaLimit() => Mathf.Max(0.5f, match.config.arenaRadius - wallMargin);
+        float ArenaLimit() => walled ? Mathf.Max(0.5f, match.config.arenaRadius - wallMargin) : Mathf.Max(match.config.arenaRadius, openSceneryRadius);
 
         static Vector3 Flat(Vector3 v) { v.y = 0f; return v; }
 
@@ -255,7 +261,7 @@ namespace ArenaRL
         Vector3 KeepInArena(Vector3 pivot, Vector3 want) => KeepInArena(pivot, want, out _);
 
         /// cut = the part of the boom that was removed, 0 (none) .. 1 (all of it).
-        Vector3 KeepInArena(Vector3 pivot, Vector3 want, out float cut)
+        Vector3 KeepInArena(Vector3 pivot, Vector3 want, out float cut, bool lift = true)
         {
             cut = 0f;
             float R = ArenaLimit();
@@ -268,7 +274,7 @@ namespace ArenaRL
             float s = Mathf.Clamp01((-b + Mathf.Sqrt(b * b - 4f * a * c)) / (2f * a));
             cut = 1f - s;
             Vector3 p = pivot + d * s;
-            p.y += cut * d.magnitude * liftPerMeter;
+            if (lift) p.y += cut * d.magnitude * liftPerMeter;
             return p;
         }
 

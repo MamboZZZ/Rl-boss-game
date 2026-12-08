@@ -22,6 +22,12 @@ namespace ArenaRL
         public Vector3 swordGripEuler = Vector3.zero;
         [Tooltip("D-027 addendum: cel shader with outline for the samurai skin (Art/Shaders/ArenaToon.shader); empty = the imported URP Lit materials.")]
         public Shader toonShader;
+        [Tooltip("Sword smear (SwordSmear): painted body layer and bright core, ArenaRL/FxErode. Empty = the old fixed streak and tip trail.")]
+        public Material smearBodyMaterial, smearCoreMaterial;
+        [Tooltip("Secondary motion on the ponytail and lower haori panels (SpringBones). Samurai rig only.")]
+        public bool springBones = true;
+        SwordSmear smear;
+        SpringBones springs;
 
         static readonly System.Collections.Generic.Dictionary<Mesh, Mesh> outlineMeshes = new System.Collections.Generic.Dictionary<Mesh, Mesh>();
 
@@ -223,7 +229,13 @@ namespace ArenaRL
                 tipN.SetParent(katana, false);
                 tipN.localPosition = FarthestAlongLongAxis(mf.sharedMesh);
                 SwordTip = tipN;
-                if (fxMaterial != null) trail = MakeTrail(tipN.gameObject);
+                if (smearBodyMaterial != null)
+                {
+                    smear = gameObject.AddComponent<SwordSmear>();
+                    smear.tip = tipN; smear.grip = katana;
+                    smear.bodyMaterial = smearBodyMaterial; smear.coreMaterial = smearCoreMaterial;
+                }
+                else if (fxMaterial != null) trail = MakeTrail(tipN.gameObject);
             }
             // ---- older skins: a separate sword model placed in the right hand ----
             else if (swordModel != null && palmR != null)
@@ -241,7 +253,20 @@ namespace ArenaRL
             trimR = new Renderer[0];
             bodyR = new Renderer[0];
 
-            if (showSlash && telegraphMaterial != null) BuildSlash();   // angle set per attack in UpdateKnight
+            if (showSlash && telegraphMaterial != null && smear == null) BuildSlash();   // angle set per attack in UpdateKnight
+            if (springBones)
+            {
+                // Ponytail: light, swings wide. Lower haori panels: heavier, stiffer, limited so they do not swing into the legs
+                // (their upper bones are baked to clear the legs and stay as the clip has them). Values (proposed).
+                springs = new SpringBones();
+                var hair = Bone("hair_tail_01");
+                if (hair != null) springs.AddChain(hair, 1.2f, 0.35f, 0.4f, 50f, 0.12f);
+                foreach (var n in new[] { "haori_back_02", "haori_front_l_02", "haori_front_r_02", "haori_side_l_02", "haori_side_r_02" })
+                {
+                    var b = Bone(n);
+                    if (b != null) springs.AddChain(b, 2.0f, 0.45f, 0.3f, 25f, 0.30f * kModel.lossyScale.y);
+                }
+            }
             all = root.GetComponentsInChildren<Renderer>(true);
             MeasureClips(go, clips);                                    // after the sword grip was set from the rest pose
             var idleClip = Find(clips, "Idle_swordRight");
@@ -543,6 +568,13 @@ namespace ArenaRL
                     UpdateSlash(s == CombatState.Active ? Mathf.Clamp01(0.15f + p) : 1f, s == CombatState.Active ? 1f : 1f - p / 0.5f);
                 }
             }
+            if (smear != null)
+            {
+                smear.emitting = !dead && (s == CombatState.Active || (s == CombatState.Windup && p > 0.85f));
+                smear.bodyColor = Color.Lerp(teamColor, Color.white, 0.35f);
+                smear.coreColor = new Color(1f, 0.97f, 0.9f);
+            }
+            springs?.Step(dt);
         }
 
         void OnDestroy()

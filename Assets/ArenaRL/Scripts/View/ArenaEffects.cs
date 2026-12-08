@@ -42,8 +42,10 @@ namespace ArenaRL
         public Material puffMaterial;        // 2x2 toon dust puffs, tint 1
         public Material shardMaterial;       // guard-break shards
         public Material leafMaterial;        // 2x2 leaves, ambient fall when the forest scenery is on (D-031)
+        [Tooltip("4x2 flipbook of an anime impact (fx_hit_sheet, D-034): plays once on clean hits instead of the static star.")]
+        public Material hitSheetMaterial;
 
-        ParticleSystem sparks, flash, dust, glintA, glintB, stars, rings, puffs, shards, leaves;
+        ParticleSystem sparks, flash, dust, glintA, glintB, stars, rings, puffs, shards, leaves, hitBursts;
         FighterView viewA, viewB;
         CombatState lastA, lastB;
         bool deadA, deadB;
@@ -104,6 +106,7 @@ namespace ArenaRL
         /// effect follows in the same step.
         void OnGuardBreak(Fighter victim)
         {
+            if (MatchManager.Seeking) return;           // a replay jump re-runs steps without drawing them (D-038)
             Vector3 dir = victim.Opponent != null ? victim.Opponent.transform.position - victim.transform.position : victim.transform.forward;
             dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : victim.transform.forward;
             Vector3 at = victim.transform.position + dir * 0.45f + Vector3.up * 0.75f;
@@ -119,6 +122,7 @@ namespace ArenaRL
 
         void OnHit(Fighter attacker, Fighter target, bool blocked)
         {
+            if (MatchManager.Seeking) return;
             Vector3 dir = attacker.transform.position - target.transform.position; dir.y = 0f;
             dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : target.transform.forward;
             Vector3 at = target.transform.position + dir * 0.45f + Vector3.up * 0.55f;
@@ -126,7 +130,8 @@ namespace ArenaRL
             bool heavy = attacker.AttackIsHeavy;
             Burst(sparks, at, dir, blocked ? 12 : heavy ? 44 : 26, c);
             Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.7f) : new Color(1f, 0.9f, 0.6f, 0.9f));
-            Pop(stars, at, blocked ? 0.8f : heavy ? 1.7f : 1.15f, blocked ? c : new Color(1f, 0.85f, 0.5f));
+            if (hitBursts != null && !blocked) Pop(hitBursts, at, heavy ? 2.3f : 1.6f, new Color(1f, 0.88f, 0.6f));
+            else Pop(stars, at, blocked ? 0.8f : heavy ? 1.7f : 1.15f, blocked ? c : new Color(1f, 0.85f, 0.5f));
             if (heavy || blocked) Pop(rings, at, blocked ? 0.9f : 1.9f, c);
             if (heavy && !blocked) Burst(puffs, target.transform.position + Vector3.down * 0.9f, Vector3.up, 4, DustColor);
             if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f, -dir);     // along the blow
@@ -228,6 +233,20 @@ namespace ArenaRL
                 stars = MakeSystem("Stars", 1f, 1f, 0.12f, 0.16f, 0f, 0f, 0f, 0f, starMaterial);
                 var sol = stars.sizeOverLifetime;          // quick pop: grows to full size, then shrinks
                 sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.45f), new Keyframe(0.25f, 1f), new Keyframe(1f, 0.15f)));
+            }
+            if (hitSheetMaterial != null)
+            {
+                // D-034: 8 drawn frames played once over the particle life (Guilty Gear Xrd: hit effects are 2D pictures switching
+                // every frame). Life (proposed): 0.15 s, so each frame shows for about one 60 fps frame.
+                hitBursts = MakeSystem("HitBursts", 1f, 1f, 0.15f, 0.15f, 0f, 0f, 0f, 0f, hitSheetMaterial);
+                var tsa = hitBursts.textureSheetAnimation; tsa.enabled = true;
+                tsa.numTilesX = 4; tsa.numTilesY = 2; tsa.animation = ParticleSystemAnimationType.WholeSheet;
+                tsa.frameOverTime = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0f, 1f, 1f)); tsa.cycleCount = 1;
+                var sol = hitBursts.sizeOverLifetime; sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Constant(0f, 1f, 1f));   // the frames grow by themselves
+                var col = hitBursts.colorOverLifetime; var g = new Gradient();
+                g.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                          new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.7f, 1f) });
+                col.color = g;
             }
             if (ringMaterial != null)
             {
