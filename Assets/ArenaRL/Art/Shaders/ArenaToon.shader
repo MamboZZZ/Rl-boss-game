@@ -4,11 +4,15 @@
 // pushes back faces out along a smoothed normal stored in the mesh tangents (set by FighterView, so the outline does
 // not split at hard edges). Additional lights follow URP 17.3's own Forward+ loop (ShaderLibrary/Lighting.hlsl).
 // All numbers are (proposed), picked by eye.
+// Ronin skin: an optional texture (_BaseMap, white = none) multiplies the base colour, and _ToonAlphaClip > 0 cuts out
+// pixels whose texture alpha is below it (the drawn face overlay). Cut-out parts get no outline and cast no shadow.
 Shader "ArenaRL/Toon"
 {
     Properties
     {
         _BaseColor ("Base colour", Color) = (1, 1, 1, 1)
+        _BaseMap ("Texture (multiplies the base colour)", 2D) = "white" {}
+        _ToonAlphaClip ("Alpha cut-out (0 = off)", Range(0, 1)) = 0
         [HDR] _EmissionColor ("Emission", Color) = (0, 0, 0, 1)
         _ShadowTint ("Shadow tint (multiplies the base colour)", Color) = (0.62, 0.6, 0.75, 1)
         _ShadowThreshold ("Shadow threshold (N.L)", Range(-1, 1)) = 0.05
@@ -32,7 +36,11 @@ Shader "ArenaRL/Toon"
             half _ShadowThreshold; half _ShadowSoftness; half _AmbientStrength;
             half4 _RimColor; half _RimStrength; half _RimPower;
             half4 _OutlineColor; half _OutlineWidth;
+            float4 _BaseMap_ST; half _ToonAlphaClip;
         CBUFFER_END
+        TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        half4 ToonTex(float2 uv) { return SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, uv * _BaseMap_ST.xy + _BaseMap_ST.zw); }
+        void ToonClip(float2 uv) { if (_ToonAlphaClip > 0) clip(ToonTex(uv).a - _ToonAlphaClip); }
         ENDHLSL
 
         Pass
@@ -51,8 +59,8 @@ Shader "ArenaRL/Toon"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 normalWS : TEXCOORD1; half fog : TEXCOORD2; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 positionWS : TEXCOORD0; float3 normalWS : TEXCOORD1; half fog : TEXCOORD2; float2 uv : TEXCOORD3; };
 
             Varyings vert(Attributes i)
             {
@@ -61,6 +69,7 @@ Shader "ArenaRL/Toon"
                 o.positionCS = p.positionCS; o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(i.normalOS);
                 o.fog = ComputeFogFactor(p.positionCS.z);
+                o.uv = i.uv;
                 return o;
             }
 
@@ -74,7 +83,9 @@ Shader "ArenaRL/Toon"
             {
                 float3 n = normalize(i.normalWS);
                 float3 v = GetWorldSpaceNormalizeViewDir(i.positionWS);
-                half3 baseCol = _BaseColor.rgb;
+                half4 tex = ToonTex(i.uv);
+                if (_ToonAlphaClip > 0) clip(tex.a - _ToonAlphaClip);
+                half3 baseCol = _BaseColor.rgb * tex.rgb;
                 Light ml = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
                 half mainLit = Band(dot(n, ml.direction), ml.shadowAttenuation);
                 half3 col = baseCol * ml.color * lerp(_ShadowTint.rgb, 1.0h, mainLit);
@@ -136,6 +147,7 @@ Shader "ArenaRL/Toon"
                 float2 off = dir * px * 2.0 / 1080.0 * pos.w;
                 off.x *= _ScreenParams.y / _ScreenParams.x;
                 pos.xy += off;
+                if (_ToonAlphaClip > 0) pos = float4(0, 0, 0, -1);   // cut-out parts (face overlay): no outline
                 o.positionCS = pos;
                 o.fog = ComputeFogFactor(pos.z);
                 return o;
@@ -167,6 +179,7 @@ Shader "ArenaRL/Toon"
                     float3 ld = _LightDirection;
                 #endif
                 float4 c = TransformWorldToHClip(ApplyShadowBias(ws, nw, ld));
+                if (_ToonAlphaClip > 0) return float4(0, 0, 0, -1);   // cut-out parts cast no shadow
                 #if UNITY_REVERSED_Z
                     c.z = min(c.z, UNITY_NEAR_CLIP_VALUE);
                 #else
@@ -187,8 +200,10 @@ Shader "ArenaRL/Toon"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            float4 vert(float4 positionOS : POSITION) : SV_POSITION { return TransformObjectToHClip(positionOS.xyz); }
-            half frag() : SV_Target { return 0; }
+            struct Attributes { float4 positionOS : POSITION; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
+            Varyings vert(Attributes i) { Varyings o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.uv = i.uv; return o; }
+            half frag(Varyings i) : SV_Target { ToonClip(i.uv); return 0; }
             ENDHLSL
         }
 
@@ -201,13 +216,13 @@ Shader "ArenaRL/Toon"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
-            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Varyings { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; float2 uv : TEXCOORD1; };
             Varyings vert(Attributes i)
             {
-                Varyings o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.normalWS = TransformObjectToWorldNormal(i.normalOS); return o;
+                Varyings o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.normalWS = TransformObjectToWorldNormal(i.normalOS); o.uv = i.uv; return o;
             }
-            half4 frag(Varyings i) : SV_Target { return half4(NormalizeNormalPerPixel(i.normalWS), 0); }
+            half4 frag(Varyings i) : SV_Target { ToonClip(i.uv); return half4(NormalizeNormalPerPixel(i.normalWS), 0); }
             ENDHLSL
         }
     }
