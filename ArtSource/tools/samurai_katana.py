@@ -1,6 +1,8 @@
 # Katana pass for the new rig (D-028 draft). Run in SamuraiRig.blend after samurai_rig.py and samurai2.py, with Katana
 # and Saya appended from ArtSource/Katana.blend (katana axes: blade +Z from the tsuba at z = 0, cutting edge +X, grip
 # from z = -0.02 to -0.26).
+# (2026-12-14: samurai2.py and Katana.blend were removed from the working tree in the cleanup; their results are already
+# baked into SamuraiRig.blend. To re-run this pass from scratch, restore them from the git history.)
 # 1. The katana hangs from the weapon_r bone: blade along the thumb side of the fist, edge on the knuckle side (the
 #    handshake grip, rotated with the hand), right palm at z = -0.06 on the grip.
 # 2. Two hands on the grip, as in the video's "put the hand on the sword first, then bend the arm": the left target is

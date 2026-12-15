@@ -36,6 +36,7 @@ namespace ArenaRL
         bool wasRunning, flowWasRunning, summaryBuilt;
         string browseRun;
         string browserMessage = "";
+        string browseFilter = "All";          // replay browser: show only runs / matches with this brain on either side
 
         VisualElement root, menuLayer, menuCard, pauseLayer, overLayer, overCard, summaryLayer, summaryCard, browserLayer, hud, divider;
         Label nameA, nameB, brainA, brainB, hpTextA, hpTextB, timer, setLine, score, speedLabel, banner, hint;
@@ -241,7 +242,7 @@ namespace ArenaRL
         // ---------- replay browser (D-038) ----------
 
         /// Opens the replay browser on the run list (menu button; AutoShot).
-        public void OpenReplays() => OpenBrowser(null);
+        public void OpenReplays(string brainFilter = "All") { browseFilter = brainFilter; OpenBrowser(null); }
 
         void OpenBrowser(string run)
         {
@@ -260,12 +261,16 @@ namespace ArenaRL
                 : "Pick a match.", "card-sub"));
             if (browserMessage != "") { card.Add(Text(browserMessage, "warn")); browserMessage = ""; }
 
+            var filters = ReplayFile.BrainFilters;
+            card.Add(Text("BRAIN (either side)", "section"));
+            card.Add(Segmented(filters, Mathf.Max(0, Array.IndexOf(filters, browseFilter)), i => { browseFilter = filters[i]; BuildBrowser(); }));
             var list = new ScrollView(); list.AddToClassList("replay-list");
             card.Add(list);
             if (browseRun == null)
             {
-                var runs = ReplayFile.Runs();
-                if (runs.Count == 0) list.Add(Text("No logged runs yet. Play a set with match logs on.", "card-sub"));
+                var runs = ReplayFile.Runs(30, browseFilter);
+                if (runs.Count == 0) list.Add(Text(browseFilter == "All" ? "No logged runs yet. Play a set with match logs on."
+                                                                       : "No logged runs with " + browseFilter + ".", "card-sub"));
                 foreach (var r in runs)
                 {
                     var rows = ReplayFile.Matches(r);
@@ -278,6 +283,7 @@ namespace ArenaRL
             {
                 foreach (var row in ReplayFile.Matches(browseRun))
                 {
+                    if (!ReplayFile.HasBrain(row, browseFilter)) continue;
                     var rw = row;
                     string res = row["winner"] == "A" ? "BLUE wins" : row["winner"] == "B" ? "RED wins" : "draw";
                     float secs = row.Int("steps") * Time.fixedDeltaTime;

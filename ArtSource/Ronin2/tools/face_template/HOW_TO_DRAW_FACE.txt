@@ -1,0 +1,24 @@
+How to draw the face (2048 x 2048)
+
+Files in this folder
+- template_guides.png  the head seen straight from the front, with cyan guide lines:
+                       centre line, eye line (with eye-centre ticks), nose-tip line, mouth line, chin line
+- template_head.png    the same head without guide lines
+- face_A5_start.png    the current face (A5) on a transparent background, a starting point to edit or redraw
+- box.json             the square of the head that the image covers (armature space), for scripts
+
+Steps
+1. Open template_guides.png in your drawing app (Krita, Clip Studio, Procreate, ibisPaint...).
+   Keep the canvas 2048 x 2048. Do not crop or resize.
+2. Optional: add face_A5_start.png as a layer to edit the current face instead of starting fresh.
+3. Draw the eyes, brows, mouth, nose shadow and scar on a new transparent layer.
+   Keep inside the skin area of the face. The sides near the ears are not covered by the face layer.
+4. Hide the template layers and export ONLY your drawing layer as PNG with transparency, named face.png.
+5. Save it over C:\Users\chona\Documents\BlenderPractice\face.png
+6. In Blender: Image Editor > Image > Reload (Alt+R) on face.png, or reopen the .blend.
+
+Notes
+- The 3D nose wedge (object KN_13_Nose) stays. Hide it if you draw the nose yourself.
+- The old code-made face (KN_13_Face) is hidden. Do not delete it if you want to re-export face_A5_start.png.
+- Re-running kn_facetex.py rebuilds the head and overwrites the templates, but keeps an existing face.png.
+- For several expressions (blink, angry), draw face_blink.png etc. at the same size and swap the image.

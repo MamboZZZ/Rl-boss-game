@@ -4,7 +4,8 @@ using UnityEngine;
 namespace ArenaRL
 {
     /// A capsule fighter. It never reads input or decides anything itself: the MatchManager calls
-    /// Decide / Act / ResolveHits in a fixed order every physics step, so a match is deterministic for a given seed.
+    /// Decide / Act / ComputeHit / ApplyHit / ApplyReaction in a fixed order every physics step, so a match is deterministic
+    /// for a given seed.
     [RequireComponent(typeof(CharacterController))]
     public class Fighter : MonoBehaviour
     {
@@ -74,7 +75,7 @@ namespace ArenaRL
             State = CombatState.Idle;
             stateStepsLeft = stateStepsTotal = 0;
             attackCdSteps = dodgeCdSteps = 0;
-            hitApplied = false;
+            hitApplied = false; pending = default;
             requestUsed = false;
             CurrentAction = FighterAction.Idle;
             Velocity = Vector3.zero;
@@ -212,9 +213,15 @@ namespace ArenaRL
             lastPos = transform.position;
         }
 
-        /// Step 3: apply this fighter's hit, if its attack is in the active phase.
-        public void ResolveHits()
+        // D-039: hits are resolved in three passes over both fighters (MatchManager.SimStep): compute both hits from the
+        // state after both moved, then apply both (HP, stats, events), then both reactions. So the A/B order changes nothing.
+        struct PendingHit { public bool hit, blocked, guardBreak, heavy; public float dmg; public int comboStep; }
+        PendingHit pending;
+
+        /// Step 3a: work out this fighter's hit, if its attack is in the active phase. Changes nothing on the opponent.
+        public void ComputeHit()
         {
+            pending = default;
             if (State != CombatState.Active || hitApplied || Opponent == null) return;
             Vector3 toTarget = Opponent.transform.position - transform.position; toTarget.y = 0f;
             if (toTarget.magnitude > config.attackRange) return;
@@ -225,24 +232,34 @@ namespace ArenaRL
             // a light one is reduced to chip damage.
             bool inGuard = Opponent.State == CombatState.Blocking &&
                            Vector3.Angle(Opponent.transform.forward, -toTarget) <= config.blockConeDegrees * 0.5f;
-            bool blocked = !AttackIsHeavy && inGuard, guardBreak = AttackIsHeavy && inGuard;
-            float dmg = (AttackIsHeavy ? config.heavyDamage : config.LightDamage(ComboStep)) * (blocked ? config.blockDamageFactor : 1f);
-            Opponent.Hp = Mathf.Max(0f, Opponent.Hp - dmg);
+            bool blocked = !AttackIsHeavy && inGuard;
+            pending = new PendingHit
+            {
+                hit = true, blocked = blocked, guardBreak = AttackIsHeavy && inGuard, heavy = AttackIsHeavy, comboStep = ComboStep,
+                dmg = (AttackIsHeavy ? config.heavyDamage : config.LightDamage(ComboStep)) * (blocked ? config.blockDamageFactor : 1f)
+            };
             hitApplied = true;
-            DamageDealt += dmg;
-            if (blocked) HitsBlocked++; else HitsLanded++;
-            if (!blocked && !AttackIsHeavy) BestCombo = Mathf.Max(BestCombo, ComboStep + 1);
-            // An unblocked hit cancels the target's heavy wind-up ("light beats heavy"); its cooldown stays spent.
-            if (!blocked && Opponent.State == CombatState.Windup && Opponent.AttackIsHeavy) Opponent.Interrupt();
-            if (guardBreak && !Opponent.IsDead) { Opponent.Stagger(); GuardBreaks++; }
-            HitLanded?.Invoke(Opponent, dmg, blocked);
         }
 
-        void Interrupt()
+        /// Step 3b: damage, statistics and the HitLanded event.
+        public void ApplyHit()
         {
-            State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false;
-            chainStepsLeft = 0; bufferedAttack = false;
-            Interrupted?.Invoke();
+            if (!pending.hit) return;
+            Opponent.Hp = Mathf.Max(0f, Opponent.Hp - pending.dmg);
+            DamageDealt += pending.dmg;
+            if (pending.blocked) HitsBlocked++; else HitsLanded++;
+            if (!pending.blocked && !pending.heavy) BestCombo = Mathf.Max(BestCombo, pending.comboStep + 1);
+            HitLanded?.Invoke(Opponent, pending.dmg, pending.blocked);
+        }
+
+        /// Step 3c: the opponent's reaction. A guard break staggers it (D-026); any other clean hit stuns it (D-039).
+        public void ApplyReaction()
+        {
+            if (!pending.hit) return;
+            var h = pending; pending = default;
+            if (Opponent.IsDead || h.blocked) return;
+            if (h.guardBreak) { Opponent.Stagger(); GuardBreaks++; }
+            else Opponent.Hitstun();
         }
 
         /// Guard broken (D-026): no action at all for staggerDuration.
@@ -253,8 +270,14 @@ namespace ArenaRL
             GuardBroken?.Invoke();
         }
 
-        /// Raised when this fighter's heavy wind-up is cancelled by a hit.
-        public event Action Interrupted;
+        /// Hit reaction (D-039): the current attack (any phase, light or heavy) and a queued combo step are dropped; the
+        /// cooldown stays spent. A new clean hit restarts the stun. A guard-break stagger is not shortened by a later hit.
+        void Hitstun()
+        {
+            if (State == CombatState.Staggered) return;
+            AttackIsHeavy = false; chainStepsLeft = 0; bufferedAttack = false;
+            EnterTimed(CombatState.Hitstun, config.Steps(config.hitstunDuration));
+        }
 
         // ---------- what the other fighter can see, with a reaction delay (D-020) ----------
 
@@ -355,12 +378,15 @@ namespace ArenaRL
         void AdvanceTimedState()
         {
             if (State != CombatState.Windup && State != CombatState.Active && State != CombatState.Recovery &&
-                State != CombatState.Dodging && State != CombatState.Staggered) return;
+                State != CombatState.Dodging && State != CombatState.Staggered && State != CombatState.Hitstun) return;
             if (--stateStepsLeft > 0) return;
             switch (State)
             {
                 case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(AttackIsHeavy ? config.heavyActive : config.LightActive(ComboStep))); break;
-                case CombatState.Active: EnterTimed(CombatState.Recovery, config.Steps(AttackIsHeavy ? config.heavyRecovery : config.LightRecovery(ComboStep))); break;
+                case CombatState.Active:
+                    // D-039 addendum: a missed light attack (no hit and no block, hitApplied still false) recovers longer.
+                    float rec = AttackIsHeavy ? config.heavyRecovery : config.LightRecovery(ComboStep) + (hitApplied ? 0f : config.missRecoveryExtra);
+                    EnterTimed(CombatState.Recovery, config.Steps(rec)); break;
                 default:
                     // After a light attack the chain stays open for comboWindow, except after the finisher N4 (D-026).
                     if (State == CombatState.Recovery && !AttackIsHeavy && ComboStep < ArenaConfig.ComboSteps - 1)

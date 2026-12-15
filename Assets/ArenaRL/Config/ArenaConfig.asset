@@ -33,6 +33,8 @@ MonoBehaviour:
   heavyActive: 0.1
   heavyRecovery: 0.5
   heavyCooldown: 1.2
+  hitstunDuration: 0.4
+  missRecoveryExtra: 0.25
   reactionDelay: 0.23
   blockDamageFactor: 0.2
   blockConeDegrees: 120

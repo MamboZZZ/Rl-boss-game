@@ -6,10 +6,10 @@ using UnityEngine.SceneManagement;
 
 namespace ArenaRL.EditorTools
 {
-    /// Mountain-forest clearing in place of the colosseum (student's request 2026-12-05). Decoration only: the model has no
-    /// colliders and nothing on the ArenaWall layer. The collision wall ring stays exactly as it was; only its renderers are
-    /// switched off (the shimenawa rope in the model marks it). The colosseum root is set inactive, not deleted, so
-    /// UseColosseumInScene switches back. Model: ArtSource/tools/forest_arena.py (ArtSource/ForestArena.blend).
+    /// Mountain-forest clearing around the fight area (student's request 2026-12-05, D-031; it replaced the colosseum, which
+    /// was removed on 2026-12-14). Decoration only: the model has no colliders and nothing on the ArenaWall layer. The
+    /// collision wall ring stays exactly as it was; only its renderers are switched off (the shimenawa rope in the model
+    /// marks it). Model: ArtSource/tools/forest_arena.py (ArtSource/ForestArena.blend).
     /// Colours are the model's (proposed) flat colours, read from the material names; fog and ambient are (proposed).
     public static class ForestScenery
     {
@@ -63,8 +63,6 @@ namespace ArenaRL.EditorTools
         {
             ImportSettings();
             var scene = OpenArena();
-            var col = Find(scene, "Colosseum");
-            if (col != null) col.SetActive(false);
             SetWallsVisible(scene, false);
 
             var root = Find(scene, RootName);
@@ -96,25 +94,6 @@ namespace ArenaRL.EditorTools
             var b = root.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
             var blue = root.GetComponentsInChildren<Renderer>().First(x => x.name.StartsWith("Torii_Blue")).bounds.center;
             Debug.Log($"[ArenaRL] forest clearing on: {n} renderers, bounds {b.center} size {b.size}, blue torii at {blue}");
-        }
-
-        /// Back to the colosseum look of D-017 (the colosseum objects were only switched off).
-        [MenuItem("ArenaRL/Scenery/Use colosseum")]
-        public static void UseColosseumInScene()
-        {
-            var scene = OpenArena();
-            var col = Find(scene, "Colosseum");
-            if (col != null) col.SetActive(true);
-            var root = Find(scene, RootName);
-            if (root != null) Object.DestroyImmediate(root);
-            SetWallsVisible(scene, true);
-            RenderSettings.fogColor = new Color(0.62f, 0.53f, 0.5f);
-            RenderSettings.fogStartDistance = 45f; RenderSettings.fogEndDistance = 170f;
-            RenderSettings.ambientEquatorColor = new Color(0.46f, 0.41f, 0.37f);
-            RenderSettings.ambientGroundColor = new Color(0.24f, 0.21f, 0.19f);
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
-            Debug.Log("[ArenaRL] colosseum on");
         }
     }
 }

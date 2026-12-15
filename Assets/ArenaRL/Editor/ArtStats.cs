@@ -11,8 +11,8 @@ namespace ArenaRL.EditorTools
     public static class ArtStats
     {
         static readonly string[] Models = {
-            "Assets/ArenaRL/Art/Samurai/Samurai.fbx", "Assets/ArenaRL/Art/Katana/KnightKatana.fbx",
-            "Assets/ArenaRL/Art/Forest/ForestArena.fbx" };
+            RoninImport.RoninPath,
+            ForestScenery.FbxPath };
 
         [MenuItem("ArenaRL/Art/Report art budget")]
         public static void Report()

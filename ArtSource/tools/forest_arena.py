@@ -1,6 +1,6 @@
 # Mountain-forest clearing around the fight area (student's choice 2026-12-05: a map that suits samurai better than the
 # colosseum, no obstacles yet). Decoration only: no colliders. In Unity the collision wall ring and the fight floor stay
-# exactly as before (ArenaSceneBuilder); only the colosseum is hidden and this scenery shown (KnightImport.UseForest...).
+# exactly as before (ArenaSceneBuilder); the colosseum was hidden, then removed (2026-12-14); ForestScenery.UseForestInScene shows this.
 # Layout (metres, Blender Z up, arena centre at the origin, fight radius 8 m, collision wall at 8.25 m):
 #   clearing of packed earth to 8.6 m; a shimenawa (straw rope on wooden posts, paper streamers) at 8.45 m marks the
 #   wall; grass beyond, rising into low hills from 16 m; cedar trees 14-60 m, bamboo groves and bushes nearer;

@@ -46,17 +46,30 @@ namespace ArenaRL
 
         public static string Root => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "MatchLogs"));
 
-        /// Run folders that can be listed (they have a matches.csv), newest first.
-        public static List<string> Runs(int max = 30)
+        /// Run folders that can be listed (they have a matches.csv), newest first. brainFilter (one of BrainFilters):
+        /// only runs with at least one match where either side used that brain.
+        public static List<string> Runs(int max = 30, string brainFilter = null)
         {
             var list = new List<string>();
             if (!Directory.Exists(Root)) return list;
             foreach (var d in Directory.GetDirectories(Root))
                 if (File.Exists(Path.Combine(d, "matches.csv"))) list.Add(d);
             list.Sort((a, b) => File.GetLastWriteTimeUtc(Path.Combine(b, "matches.csv")).CompareTo(File.GetLastWriteTimeUtc(Path.Combine(a, "matches.csv"))));
+            if (!IsAll(brainFilter)) list = list.FindAll(d => Matches(d).Exists(r => HasBrain(r, brainFilter)));
             if (list.Count > max) list.RemoveRange(max, list.Count - max);
             return list;
         }
+
+        /// Replay browser filter (log index, D-039 session): "Human" = the player (and its replay), "RL" = any RL boss.
+        public static readonly string[] BrainFilters = { "All", "Human", "FSM", "BT", "BT-WR", "Random", "RL" };
+        static bool IsAll(string f) => string.IsNullOrEmpty(f) || f == "All";
+
+        /// True when either side of the match used the brain (names as in matches.csv: "Player", "FSM", "BT", "BT-WR", ...).
+        public static bool HasBrain(MatchRow row, string filter) =>
+            IsAll(filter) || IsBrain(row["brain_a"], filter) || IsBrain(row["brain_b"], filter);
+
+        static bool IsBrain(string name, string filter) =>
+            filter == "Human" ? name.StartsWith("Player") : filter == "RL" ? name.StartsWith("RL") : name == filter;
 
         public static List<MatchRow> Matches(string folder)
         {

@@ -4,24 +4,22 @@ using UnityEngine.Playables;
 
 namespace ArenaRL
 {
-    /// Knight skin (D-019, D-021): the CC0 Quaternius knight, animated from the Fighter's state with a PlayableGraph whose clip
-    /// times are set by code every frame. So the animation always matches the game timings exactly; it never drives the game.
-    /// The pack has one forward walk and one forward run, so other directions are made in code (D-021): the legs turn toward
-    /// the way the fighter moves while the upper body keeps facing forward, and walking backwards plays the cycle in reverse.
+    /// Skin (D-019, D-021, D-028): the ronin on the samurai rig (UAL skeleton), animated from the Fighter's state with a
+    /// PlayableGraph whose clip times are set by code every frame. So the animation always matches the game timings exactly;
+    /// it never drives the game. Other walk directions are made in code (D-021): the legs turn toward the way the fighter
+    /// moves while the upper body keeps facing forward, and walking backwards plays the cycle in reverse.
+    /// The fields keep their "knight" names (the first skin) so the serialized scene links stay valid.
     public partial class FighterView
     {
-        [Header("Knight skin (optional; empty = primitive character)")]
+        [Header("Skin (ronin, set by RoninImport.AssignRonin; empty = plain capsule)")]
         public GameObject knightModel;
-        public GameObject swordModel;
-        public GameObject helmetModel;
-        public AnimationClip[] knightClips;          // set by the scene builder, so the clips are included in player builds
-        [Tooltip("Knight height in metres (the collision capsule is 2 m).")]
+        public AnimationClip[] knightClips;          // set by the scene tools, so the clips are included in player builds
+        [Tooltip("Character height in metres (the collision capsule is 2 m).")]
         public float knightHeight = 1.95f;
-        [Tooltip("Sword length in metres (D-021: long enough that the blade reaches about the 2 m hit range at full swing). The hit rule decides hits, not the sword.")]
-        public float swordLength = 1.5f;
-        public Vector3 swordGripEuler = Vector3.zero;
-        [Tooltip("D-027 addendum: cel shader with outline for the samurai skin (Art/Shaders/ArenaToon.shader); empty = the imported URP Lit materials.")]
-        public Shader toonShader;
+        [Tooltip("Gi colour of this fighter (sRGB, multiplies the gi's base map). Alpha 0 = use teamColor. Set by RoninImport.AssignRonin.")]
+        public Color giColor = new Color(0f, 0f, 0f, 0f);
+        [Tooltip("Hit-stun cue (D-039): outline and rim material (Art/Shaders/ArenaHitOutline.shader), drawn by a second skinned renderer only during hit-stun. Empty = no cue.")]
+        public Material hitOutlineMaterial;
         [Tooltip("Sword smear (SwordSmear): painted body layer and bright core, ArenaRL/FxErode. Empty = the old fixed streak and tip trail.")]
         public Material smearBodyMaterial, smearCoreMaterial;
         [Tooltip("Secondary motion on the ponytail and lower haori panels (SpringBones). Samurai rig only.")]
@@ -31,9 +29,11 @@ namespace ArenaRL
 
         static readonly System.Collections.Generic.Dictionary<Mesh, Mesh> outlineMeshes = new System.Collections.Generic.Dictionary<Mesh, Mesh>();
 
-        /// Copy of the skin mesh whose tangents hold a smoothed normal (the average over vertices at the same position),
-        /// so the toon outline does not crack at hard edges. Tangents are skinned with the mesh; the shader uses no normal map.
-        static Mesh OutlineMesh(Mesh src)
+        /// Copy of the skin mesh for the hit-stun outline only (the body keeps its own mesh, so its tangents stay valid for
+        /// normal maps): the tangents hold a smoothed normal (the average over vertices at the same position), so the
+        /// outline does not crack at hard edges (tangents are skinned with the mesh), and every submesh except the drawn
+        /// face overlay (skipFace) is merged into one, so one material draws it. Built once per source mesh.
+        static Mesh OutlineMesh(Mesh src, int skipFace)
         {
             if (outlineMeshes.TryGetValue(src, out var done)) return done;
             var m = Object.Instantiate(src); m.name = src.name + "_Outline";
@@ -44,46 +44,52 @@ namespace ArenaRL
             var t = new Vector4[v.Length];
             for (int i = 0; i < v.Length; i++) { var a = sum[Key(v[i])].normalized; t[i] = new Vector4(a.x, a.y, a.z, 1f); }
             m.tangents = t;
+            var tris = new System.Collections.Generic.List<int>();
+            for (int s = 0; s < src.subMeshCount; s++) if (s != skipFace) tris.AddRange(src.GetTriangles(s));
+            m.subMeshCount = 1;
+            m.SetTriangles(tris, 0);
             outlineMeshes[src] = m;
             return m;
         }
 
-        // Two-handed katana clips made in Blender (ArtSource/KnightAnims.blend, built by ArtSource/tools/knight_clips.py;
-        // D-025, D-026), 24 fps. The phase ends are the key frames of each clip (wind-up end, end of cut, back to hold):
-        // combo N1 diagonal 7/10/17, N2 rising 6/9/16, N3 flat 6/9/17, N4 thrust 10/13/26; heavy 11/14/26.
-        // Game timings map onto these phases, so the clips never set the game's timing.
-        // D-028: these phase times and the bone names below are fields, so a skin with another rig (the samurai on the UAL
-        // skeleton) can bring its own. The defaults are the katana knight's.
+        static readonly int IdBaseColor = Shader.PropertyToID("_BaseColor"), IdEmission = Shader.PropertyToID("_EmissionColor"),
+            IdOutlineColor = Shader.PropertyToID("_OutlineColor"), IdOutlineWidth = Shader.PropertyToID("_OutlineWidth"),
+            IdRimStrength = Shader.PropertyToID("_RimStrength");
+
+        // Katana clips on the samurai rig (D-028; ArtSource/SamuraiRig.blend, samurai_katana.py, samurai_steps.py,
+        // samurai_export.py), 30 fps. The phase ends (wind-up end, end of cut, back to hold, in seconds) were measured in
+        // Blender (samurai_export.measure: the frames where the katana tip moves fastest) and are set by RoninImport.AssignRonin.
+        // Game timings map onto these phases, so the clips never set the game's timing. The defaults below are the same values.
         static readonly string[] ComboClips = { "Katana_N1", "Katana_N2", "Katana_N3", "Katana_N4" };
-        [Header("Skin rig and clip phases (defaults = katana knight, D-025; samurai, D-028)")]
-        public float[] comboWindEnd = { 7f / 24f, 6f / 24f, 6f / 24f, 10f / 24f };
-        public float[] comboActiveEnd = { 10f / 24f, 9f / 24f, 9f / 24f, 13f / 24f };
-        public float[] comboEnd = { 17f / 24f, 16f / 24f, 17f / 24f, 26f / 24f };
-        public float heavyWindEnd = 11f / 24f, heavyActiveEnd = 14f / 24f, heavyEnd = 26f / 24f;
-        public float stepDodgeEnd = 6f / 24f, stepEnd = 10f / 24f;
-        [Tooltip("Bone that carries the legs (turned toward the direction of travel).")] public string legRootBone = "Body";
-        [Tooltip("Bone turned back so the upper body keeps facing forward.")] public string counterBone = "Hips";
-        public string footLBone = "Foot.L", footRBone = "Foot.R";
-        [Tooltip("Knight rig: the feet are IK bones under the root, so they are turned with the legs by code. UAL rig: no.")]
-        public bool feetAreIK = true;
-        [Tooltip("How fast (per second) an attack layer fades back to the hold after the attack ends. Knight 16: its clips end in the hold pose. Samurai lower: its clips end in their own stance.")]
-        public float attackFadeOut = 16f;
+        [Header("Skin rig and clip phases (samurai rig, D-028)")]
+        public float[] comboWindEnd = { 0.200f, 0.200f, 0.567f, 0.200f };
+        public float[] comboActiveEnd = { 0.300f, 0.300f, 0.700f, 0.333f };
+        public float[] comboEnd = { 0.800f, 0.800f, 1.200f, 0.833f };
+        public float heavyWindEnd = 0.333f, heavyActiveEnd = 0.500f, heavyEnd = 1.367f;
+        public float stepDodgeEnd = 0.30f, stepEnd = 0.467f;
+        [Tooltip("Bone that carries the legs (turned toward the direction of travel).")] public string legRootBone = "pelvis";
+        [Tooltip("Bone turned back so the upper body keeps facing forward.")] public string counterBone = "spine_01";
+        public string footLBone = "foot_l", footRBone = "foot_r";
+        [Tooltip("How fast (per second) an attack layer fades back to the hold after the attack ends (low: the clips end in their own stance).")]
+        public float attackFadeOut = 5f;
         [Tooltip("Upper-body layers act on bones whose path contains this name (spine, arms, head).")]
-        public string upperBodyKey = "Abdomen";
-        [Tooltip("Samurai (D-028): its upper-body clips were baked for the idle pelvis (samurai_export.py reattach), so the upper body is turned by how far the current pelvis (walk, run, dash) is from the idle pelvis. Knight: off.")]
-        public bool upperFollowsRefPelvis = false;
-        [Tooltip("Turn of the imported model about the vertical (degrees). Samurai: 180.")]
-        public float modelYaw = 0f;
+        public string upperBodyKey = "spine_01";
+        [Tooltip("D-028: the upper-body clips were baked for the idle pelvis (samurai_export.py reattach), so the upper body is turned by how far the current pelvis (walk, run, dash) is from the idle pelvis.")]
+        public bool upperFollowsRefPelvis = true;
+        [Tooltip("Turn of the imported model about the vertical (degrees): 180, the rig faces +Y in Blender.")]
+        public float modelYaw = 180f;
         Quaternion kRefPelvis = Quaternion.identity;                 // idle pelvis at t = 0, in the model's space
         // Slash streak tilt per combo step (degrees about the forward axis; 0 = flat right-to-left, 35 = from upper right
         // down to lower left, 215 = from lower left up to upper right). N4 is a thrust: no streak, only the tip trail.
         static readonly float[] ComboSlashTilt = { 35f, 215f, 5f, float.NaN };
-        // Quickstep clips (D-026): forward, back, left, right; low stance, no roll. The 0.25 s dodge plays frames 0-6
-        // (push-off to the low point), then the clip runs on to frame 10 (recovery) while it fades out.
+        // Quickstep clips (D-026, samurai_steps.py): forward, back, left, right; low stance, no roll. The dodge plays the clip
+        // up to stepDodgeEnd (push-off to the low point), then it runs on to stepEnd (back in the stance) while it fades out.
         static readonly string[] StepClips = { "Katana_StepF", "Katana_StepB", "Katana_StepL", "Katana_StepR" };
 
-        bool knight;
-        Transform kModel, kBodyBone, kHips, kFootL, kFootR;
+        Transform kModel, kBodyBone, kHips, kFootL, kFootR, kSpine3, kHead;
+        // Hit-stun cue (D-039): a second skinned renderer on the same bones with the outline/rim material; on only in hit-stun.
+        SkinnedMeshRenderer kOutlineR;
+        Material kOutlineMat;
         SkinnedMeshRenderer kSkin;
         Renderer kSwordR;
         Material kBladeMat;                          // the material tinted by combat state: "*Blade*" if the sword has one, else the first
@@ -107,7 +113,6 @@ namespace ArenaRL
 
         void BuildKnight()
         {
-            knight = true;
             int hide = firstPersonHideLayer >= 0 ? firstPersonHideLayer : gameObject.layer;
             int show = gameObject.layer;
             root = Node("View", interp, new Vector3(0f, -1f, 0f));   // feet
@@ -123,42 +128,46 @@ namespace ArenaRL
             float h = Mathf.Max(0.01f, kSkin.bounds.size.y);           // bind pose height
             kModel.localScale = Vector3.one * (knightHeight / h);
 
-            kMats = kSkin.materials;                                    // per-fighter copies, so team colours can differ
+            // Per-fighter copies of the URP Lit materials (made once here; the colours below are set on them without
+            // allocating). Copies rather than a MaterialPropertyBlock, so the SRP Batcher still batches them.
+            kMats = kSkin.materials;
             kBaseColors = new Color[kMats.Length];
             kIsArmor = new bool[kMats.Length];
             kArmorShade = new float[kMats.Length];
+            int faceSub = -1;
             for (int i = 0; i < kMats.Length; i++)
             {
                 kMats[i].EnableKeyword("_EMISSION");
-                kBaseColors[i] = kMats[i].HasProperty("_BaseColor") ? kMats[i].GetColor("_BaseColor") : Color.white;
+                kBaseColors[i] = kMats[i].HasProperty(IdBaseColor) ? kMats[i].GetColor(IdBaseColor) : Color.white;
                 kIsArmor[i] = kMats[i].name.StartsWith("Armor");
                 kArmorShade[i] = kMats[i].name.StartsWith("ArmorDark") ? 0.3f : 1f;   // D-027: dark haori in a dark team colour
-                if (toonShader != null) { kMats[i].shader = toonShader; kMats[i].SetColor("_BaseColor", kBaseColors[i]); }
+                if (kMats[i].name.Contains("Face")) faceSub = i;
             }
-            if (toonShader != null) kSkin.sharedMesh = OutlineMesh(kSkin.sharedMesh);
+            if (hitOutlineMaterial != null)
+            {
+                // Same bones as the body, so it follows every pose; off (and not skinned) except during hit-stun.
+                var og = new GameObject("HitOutline");
+                og.transform.SetParent(kSkin.transform.parent, false);
+                og.transform.SetLocalPositionAndRotation(kSkin.transform.localPosition, kSkin.transform.localRotation);
+                og.transform.localScale = kSkin.transform.localScale;
+                og.layer = hide;
+                kOutlineR = og.AddComponent<SkinnedMeshRenderer>();
+                kOutlineR.sharedMesh = OutlineMesh(kSkin.sharedMesh, faceSub);
+                kOutlineR.bones = kSkin.bones;
+                kOutlineR.rootBone = kSkin.rootBone;
+                kOutlineR.updateWhenOffscreen = true;
+                kOutlineR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                kOutlineR.receiveShadows = false;
+                kOutlineMat = new Material(hitOutlineMaterial);
+                kOutlineR.sharedMaterial = kOutlineMat;
+                kOutlineR.enabled = false;
+            }
 
             Transform Bone(string n) { foreach (var t in go.GetComponentsInChildren<Transform>(true)) if (t.name == n) return t; return null; }
-            var palmR = Bone("Palm.R");
-            // Knight rig: the legs hang from Body (not Hips) and the feet are separate IK bones under the root.
-            // UAL rig (samurai): legs and spine hang from pelvis; turn pelvis, turn spine_01 back; the feet follow the legs.
+            // UAL rig: legs and spine hang from pelvis; turn pelvis, turn spine_01 back; the feet follow the legs.
             kBodyBone = Bone(legRootBone); kHips = Bone(counterBone);
             kFootL = Bone(footLBone); kFootR = Bone(footRBone);
-
-            // ---- helmet: parented to the Head bone (pack instructions: "Helmets should be parented to the Head bone"). The helmet mesh sits
-            // at the origin, so in the rest pose its bounds centre is moved to the middle of the head bone (Head -> Head_end). ----
-            var headBone = Bone("Head");
-            if (helmetModel != null && headBone != null)
-            {
-                var hm = Instantiate(helmetModel, kModel, false);
-                hm.name = "Helmet";
-                foreach (var c in hm.GetComponentsInChildren<Collider>(true)) Destroy(c);
-                var headEnd = Bone("Head_end");
-                var hr = hm.GetComponentInChildren<Renderer>(true);
-                if (hr != null && headEnd != null)
-                    hm.transform.position += Vector3.Lerp(headBone.position, headEnd.position, 0.5f) - hr.bounds.center;
-                hm.transform.SetParent(headBone, true);
-                foreach (var r in hm.GetComponentsInChildren<Renderer>(true)) r.gameObject.layer = hide;
-            }
+            kSpine3 = Bone("spine_03"); kHead = Bone("Head");
 
             var clips = KnightClips();
 
@@ -211,20 +220,18 @@ namespace ArenaRL
             var output = AnimationPlayableOutput.Create(graph, "Out", anim);
             output.SetSourcePlayable(layers);
 
-            // ---- katana: part of the knight model, parented to the right palm in Blender; scabbard on the hips (D-025) ----
+            // ---- katana: part of the model, on the weapon_r bone in Blender (samurai_katana.py); scabbard on the hip ----
             var katana = Bone("Katana");
             var saya = Bone("Saya");
-            if (saya != null) foreach (var r in saya.GetComponentsInChildren<Renderer>(true))
-            {
-                r.gameObject.layer = hide;
-                if (toonShader != null) foreach (var m in r.materials) { var c = m.GetColor("_BaseColor"); m.shader = toonShader; m.SetColor("_BaseColor", c); }
-            }
+            if (saya != null) foreach (var r in saya.GetComponentsInChildren<Renderer>(true)) r.gameObject.layer = hide;
             if (katana != null)
             {
                 kSwordR = katana.GetComponent<Renderer>();
                 kSwordR.gameObject.layer = show;
-                kBladeMat = BladeMaterial(kSwordR);
                 var mf = katana.GetComponent<MeshFilter>();
+                kBladeMat = BladeMaterial(kSwordR, mf);
+                // A textured blade carries its own steel colour, so at rest it is not tinted.
+                bladeRest = kBladeMat.HasProperty("_BaseMap") && kBladeMat.GetTexture("_BaseMap") != null ? Color.white : SteelColor;
                 var tipN = new GameObject("Tip").transform;
                 tipN.SetParent(katana, false);
                 tipN.localPosition = FarthestAlongLongAxis(mf.sharedMesh);
@@ -237,21 +244,7 @@ namespace ArenaRL
                 }
                 else if (fxMaterial != null) trail = MakeTrail(tipN.gameObject);
             }
-            // ---- older skins: a separate sword model placed in the right hand ----
-            else if (swordModel != null && palmR != null)
-            {
-                var grip = Node("Grip", palmR, Vector3.zero);
-                var sw = Instantiate(swordModel, grip, false);
-                foreach (var c in sw.GetComponentsInChildren<Collider>(true)) Destroy(c);
-                kSwordR = sw.GetComponentInChildren<Renderer>(true);
-                kSwordR.gameObject.layer = show;
-                kBladeMat = BladeMaterial(kSwordR);
-                PlaceSword(sw.transform, palmR);
-            }
-
             // No shield (D-025): the katana blocks. Blocked hits flash the blade instead.
-            trimR = new Renderer[0];
-            bodyR = new Renderer[0];
 
             if (showSlash && telegraphMaterial != null && smear == null) BuildSlash();   // angle set per attack in UpdateKnight
             if (springBones)
@@ -268,7 +261,7 @@ namespace ArenaRL
                 }
             }
             all = root.GetComponentsInChildren<Renderer>(true);
-            MeasureClips(go, clips);                                    // after the sword grip was set from the rest pose
+            MeasureClips(go, clips);                                    // after the sword tip was found from the rest pose
             var idleClip = Find(clips, "Idle_swordRight");
             if (upperFollowsRefPelvis && idleClip != null && kBodyBone != null)
             {
@@ -308,13 +301,67 @@ namespace ArenaRL
             return dist > 0.2f ? dist : fallback;
         }
 
-        /// Per-fighter copy of the material tinted by combat state: the one named "*Blade*" if the sword has one, else the first.
-        static Material BladeMaterial(Renderer r)
+        /// Per-fighter copy of the material tinted by combat state (wind-up, cut, block, blocked hit): the one named "*Blade*"
+        /// if the sword has one. A sword with one atlas material for everything (round 3, "Ronin_Props") gets its blade split
+        /// off into a second submesh with its own copy of that material, so the grip and guard are not tinted.
+        static Material BladeMaterial(Renderer r, MeshFilter mf)
         {
             var mats = r.materials;
             int bi = System.Array.FindIndex(mats, m => m.name.Contains("Blade"));
+            if (bi < 0 && mf != null && mats.Length == 1 && mf.sharedMesh.isReadable)
+            {
+                mf.sharedMesh = SplitBlade(mf.sharedMesh);
+                var blade = new Material(mats[0]) { name = mats[0].name + "_Blade" };
+                r.materials = new[] { mats[0], blade };
+                mats = r.materials;
+                bi = 1;
+            }
             var m = mats[bi < 0 ? 0 : bi];
             m.EnableKeyword("_EMISSION");
+            return m;
+        }
+
+        static readonly System.Collections.Generic.Dictionary<Mesh, Mesh> bladeMeshes = new System.Collections.Generic.Dictionary<Mesh, Mesh>();
+
+        /// Copy of a sword mesh with two submeshes: 0 = grip, guard and collar, 1 = blade. The guard (tsuba) is the widest
+        /// cross-section along the sword's long axis (measured in 48 slices; the width is the extent across the slice, so the
+        /// blade's curve does not count); the blade is every triangle wholly on the tip's side of it. Built once per mesh.
+        static Mesh SplitBlade(Mesh src)
+        {
+            if (bladeMeshes.TryGetValue(src, out var done)) return done;
+            var v = src.vertices; var b = src.bounds;
+            int ax = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
+            int a1 = (ax + 1) % 3, a2 = (ax + 2) % 3;
+            float sign = Mathf.Abs(b.max[ax]) >= Mathf.Abs(b.min[ax]) ? 1f : -1f;     // the tip is the far end from the grip (origin)
+            const int N = 48;
+            float lo = b.min[ax], len = Mathf.Max(1e-6f, b.size[ax]);
+            var mn = new Vector2[N]; var mx = new Vector2[N];
+            for (int i = 0; i < N; i++) { mn[i] = Vector2.positiveInfinity; mx[i] = Vector2.negativeInfinity; }
+            foreach (var p in v)
+            {
+                int i = Mathf.Clamp((int)((p[ax] - lo) / len * N), 0, N - 1);
+                var q = new Vector2(p[a1], p[a2]);
+                mn[i] = Vector2.Min(mn[i], q); mx[i] = Vector2.Max(mx[i], q);
+            }
+            int widest = 0; float wBest = -1f;
+            for (int i = 0; i < N; i++)
+            {
+                if (mx[i].x < mn[i].x) continue;
+                float w = Mathf.Max(mx[i].x - mn[i].x, mx[i].y - mn[i].y);
+                if (w > wBest) { wBest = w; widest = i; }
+            }
+            float cut = lo + (sign > 0f ? widest + 1 : widest) * len / N;          // tip-side edge of the guard's slice
+            var tris = src.triangles;
+            var rest = new System.Collections.Generic.List<int>(); var blade = new System.Collections.Generic.List<int>();
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                bool isBlade = (v[tris[t]][ax] - cut) * sign > 0f && (v[tris[t + 1]][ax] - cut) * sign > 0f && (v[tris[t + 2]][ax] - cut) * sign > 0f;
+                (isBlade ? blade : rest).AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
+            }
+            var m = Object.Instantiate(src); m.name = src.name + "_BladeSplit";
+            m.subMeshCount = 2;
+            m.SetTriangles(rest, 0); m.SetTriangles(blade, 1);
+            bladeMeshes[src] = m;
             return m;
         }
 
@@ -330,39 +377,6 @@ namespace ArenaRL
             float best = float.NegativeInfinity;
             foreach (var v in mesh.vertices) if (v[ax] * sign > best) { best = v[ax] * sign; tip = v; }
             return tip;
-        }
-
-        void PlaceSword(Transform sw, Transform palm)
-        {
-            // Blade axis = the longest side of the sword mesh; the end farther from the mesh origin is the tip.
-            var mf = sw.GetComponentInChildren<MeshFilter>(true);
-            var b = mf.sharedMesh.bounds;
-            int ax = b.size.x >= b.size.y && b.size.x >= b.size.z ? 0 : b.size.y >= b.size.z ? 1 : 2;
-            Vector3 axis = Vector3.zero; axis[ax] = Mathf.Abs(b.max[ax]) >= Mathf.Abs(b.min[ax]) ? 1f : -1f;
-            float meshLen = b.size[ax];
-
-            // Grip direction in the hand: across the fist, along the thumb (the thumb bone under Palm.R is named "*.L" in this rig).
-            Transform fingers = null, thumb = null;
-            foreach (var t in palm.GetComponentsInChildren<Transform>(true))
-            {
-                if (t.name.StartsWith("Fingers") && t.name.EndsWith("_end")) fingers = t;
-                if (t.name.StartsWith("Thumb2") && t.name.EndsWith("_end")) thumb = t;
-            }
-            Vector3 fingerDir = fingers != null ? (fingers.position - palm.position).normalized : palm.forward;
-            Vector3 bladeDir = thumb != null ? Vector3.ProjectOnPlane(thumb.position - palm.position, fingerDir).normalized : palm.up;
-
-            sw.localPosition = Vector3.zero; sw.localRotation = Quaternion.identity; sw.localScale = Vector3.one;
-            Transform meshT = mf.transform;
-            sw.rotation = Quaternion.FromToRotation(meshT.TransformDirection(axis), bladeDir) * sw.rotation;
-            sw.localRotation = Quaternion.Euler(swordGripEuler) * sw.localRotation;
-            float lossy = meshT.lossyScale.x;
-            sw.localScale = Vector3.one * (swordLength / Mathf.Max(1e-4f, meshLen * lossy));
-            sw.position = palm.position + fingerDir * 0.06f;           // centre of the fist
-            var tipN = new GameObject("Tip").transform;
-            tipN.SetParent(meshT, false);
-            tipN.localPosition = FarthestAlongLongAxis(mf.sharedMesh);
-            SwordTip = tipN;
-            if (fxMaterial != null) trail = MakeTrail(tipN.gameObject);
         }
 
         AnimationClip[] KnightClips() => knightClips ?? new AnimationClip[0];
@@ -419,6 +433,10 @@ namespace ArenaRL
             bool dead = f.IsDead, dodge = s == CombatState.Dodging, attack = s == CombatState.Windup || s == CombatState.Active || s == CombatState.Recovery;
             bool heavy = f.AttackIsHeavy && attack;
             bool stagger = s == CombatState.Staggered && !dead;
+            // Hit-stun (D-039), 0.4 s: head and chest snap back at once, hold, and come back in the last quarter; the sword
+            // drops off guard. Unlike the guard-break stagger (sword knocked up, 1.2 s) it has no clip of its own yet.
+            bool stun = s == CombatState.Hitstun && !dead;
+            float sa = !stun ? 0f : p < 0.1f ? p / 0.1f : p < 0.75f ? 1f : 1f - (p - 0.75f) / 0.25f;
             float k = 1f - Mathf.Exp(-14f * dt);
 
             // ---- locomotion: walk below about 1.6 m/s, run above about 3 m/s (thresholds proposed); playback speed follows
@@ -463,7 +481,7 @@ namespace ArenaRL
             // quickstep, so the sword stays ready); combo, heavy, block and stagger on top. Weights ease in over about
             // 0.06 s instead of popping. ----
             bool block = s == CombatState.Blocking && !dead;
-            holdW = Mathf.MoveTowards(holdW, dead || won ? 0f : 1f, dt * 8f);
+            holdW = Mathf.MoveTowards(holdW, dead || won ? 0f : stun && p < 0.75f ? 0.1f : 1f, dt * (stun ? 25f : 8f));
             layers.SetInputWeight(1, holdW);
             pHold.SetTime(Mathf.Repeat(t, Len(pHold)));
             // Combo (D-026): the clip of the current step. Each clip starts and ends in the hold pose, so switching steps
@@ -474,11 +492,11 @@ namespace ArenaRL
             for (int i = 0; i < 4; i++) { comboW[i] = Mathf.MoveTowards(comboW[i], i == comboShown ? 1f : 0f, dt * 12f); wsum += comboW[i]; }
             for (int i = 0; i < 4; i++) comboMix.SetInputWeight(i, comboW[i] / Mathf.Max(1e-4f, wsum));
             if (light) pCombo[comboShown].SetTime(AttackTime(s, p, p, comboWindEnd[comboShown], comboActiveEnd[comboShown], comboEnd[comboShown]));
-            attackW = Mathf.MoveTowards(attackW, light ? 1f : 0f, dt * (light ? 16f : attackFadeOut));
+            attackW = Mathf.MoveTowards(attackW, light ? 1f : 0f, dt * (light ? 16f : stun ? 30f : attackFadeOut));
             layers.SetInputWeight(2, attackW);
             // Heavy wind-up: the sword goes up fast and is held there (ease-out), so the long wind-up reads as "charging".
             if (heavy) pHeavy.SetTime(AttackTime(s, p, Mathf.Sin(p * Mathf.PI * 0.5f), heavyWindEnd, heavyActiveEnd, heavyEnd));
-            heavyW = Mathf.MoveTowards(heavyW, heavy && !dead ? 1f : 0f, dt * (heavy && !dead ? 16f : attackFadeOut));
+            heavyW = Mathf.MoveTowards(heavyW, heavy && !dead ? 1f : 0f, dt * (heavy && !dead ? 16f : stun ? 30f : attackFadeOut));
             layers.SetInputWeight(3, heavyW);
             blockW = Mathf.MoveTowards(blockW, block ? 1f : 0f, dt * 14f);
             pBlock.SetTime(0f);
@@ -496,19 +514,21 @@ namespace ArenaRL
                 kHips.rotation = Quaternion.Slerp(Quaternion.identity, fix, holdW) * kHips.rotation;
             }
 
-            // ---- after the clips: directional legs (turn Body and the IK feet, turn Hips back so the upper body faces forward) ----
+            // ---- after the clips: directional legs (turn the pelvis, turn spine_01 back so the upper body faces forward;
+            // the feet follow the legs) ----
             if (kBodyBone != null && Mathf.Abs(legYaw) > 0.5f)
             {
                 Quaternion q = Quaternion.AngleAxis(legYaw, interp.up);
-                Vector3 pivot = kBodyBone.position;
                 kBodyBone.rotation = q * kBodyBone.rotation;
                 if (kHips != null) kHips.rotation = Quaternion.Inverse(q) * kHips.rotation;
-                if (feetAreIK) foreach (var foot in new[] { kFootL, kFootR })
-                {
-                    if (foot == null) continue;
-                    foot.position = pivot + q * (foot.position - pivot);
-                    foot.rotation = q * foot.rotation;
-                }
+            }
+
+            // Hit-stun: chest and head thrown back about the fighter's right axis (applied after the clips, so it never adds up).
+            if (sa > 0f)
+            {
+                Vector3 ax = interp.right;
+                if (kSpine3 != null) kSpine3.rotation = Quaternion.AngleAxis(-24f * sa, ax) * kSpine3.rotation;
+                if (kHead != null) kHead.rotation = Quaternion.AngleAxis(-28f * sa, ax) * kHead.rotation;
             }
 
             // Heavy: a lean back in the wind-up and a lunge in the swing (the overhead cut itself is in the clip).
@@ -517,10 +537,10 @@ namespace ArenaRL
             float crouch = !heavy ? 0f : s == CombatState.Active ? 0.1f : s == CombatState.Recovery ? 0.1f * (1f - p) : 0.04f * hp;
             // Stagger: thrown back at once, then slowly upright again (the clip does the arms and spine).
             float sb = !stagger ? 0f : p < 0.12f ? p / 0.12f : Mathf.Lerp(1f, 0.2f, (p - 0.12f) / 0.88f);
-            crouch += 0.06f * sb; lunge -= 0.12f * sb;
+            crouch += 0.06f * sb + 0.05f * sa; lunge -= 0.12f * sb + 0.15f * sa;
 
             // Hit recoil: lean the whole model away from the attacker.
-            Quaternion lean = Quaternion.Euler(-12f * sb, 0f, 0f);
+            Quaternion lean = Quaternion.Euler(-12f * sb - 8f * sa, 0f, 0f);
             if (recoil > 0f && !dead) lean *= Quaternion.FromToRotation(Vector3.up, (Vector3.up + recoilDir * 0.35f * recoil).normalized);
             root.localRotation = Quaternion.Slerp(root.localRotation, lean, k);
             root.localPosition = new Vector3(0f, -1f - crouch, lunge) + recoilDir * 0.12f * recoil;
@@ -528,12 +548,23 @@ namespace ArenaRL
             // Colours: armour in team colour; glow builds in wind-up; darker in recovery. In active only the sword and the
             // slash glow, so the attacker keeps its team colour (review item 6). The hit flash whitens the victim's armour
             // only; skin and boots keep their colours, so the two fighters do not both turn pale at the moment of a hit.
-            Color team = teamColor, glow = Color.black;
+            // The gi uses giColor (a cloth colour); the effects keep the brighter teamColor.
+            Color gi = giColor.a > 0f ? giColor : teamColor;
+            Color team = gi, glow = Color.black;
             Color teamLight = Color.Lerp(teamColor, Color.white, 0.4f);
             if (dead) team = DeadColor;
             else if (s == CombatState.Windup) glow = WindupGlow(teamLight, p);
-            else if (s == CombatState.Recovery) team = Color.Lerp(teamColor * 0.45f, teamColor, p);
+            else if (s == CombatState.Recovery) team = Color.Lerp(gi * 0.45f, gi, p);
             bool flash = t < flashUntil;
+            // Hit-stun cue (D-039): a thick white outline and a strong white rim, pulsing twice, for the whole stun. The
+            // stagger does not use it, so "can't act for a moment" and "guard broken" read differently.
+            float cue = !stun ? 0f : (p < 0.8f ? 1f : (1f - p) / 0.2f) * (0.75f + 0.25f * Mathf.Cos(p * Mathf.PI * 4f));
+            if (kOutlineMat != null && cue > 0f)
+            {
+                kOutlineMat.SetColor(IdOutlineColor, Color.white);
+                kOutlineMat.SetFloat(IdOutlineWidth, 4.5f * cue);
+                kOutlineMat.SetFloat(IdRimStrength, 0.9f * cue);
+            }
             for (int i = 0; i < kMats.Length; i++)
             {
                 bool armor = kIsArmor[i];
@@ -541,8 +572,8 @@ namespace ArenaRL
                 Color e = armor ? glow : Color.black;
                 if (flash && armor) { c = Color.Lerp(c, Color.white, 0.6f); e = Color.white * 0.35f; }
                 c.a = 1f;
-                kMats[i].SetColor("_BaseColor", c);
-                kMats[i].SetColor("_EmissionColor", e);
+                kMats[i].SetColor(IdBaseColor, c);
+                kMats[i].SetColor(IdEmission, e);
             }
             if (kSwordR != null)
             {
@@ -550,13 +581,14 @@ namespace ArenaRL
                 SwordColours(s, p, out var swordCol, out var swordGlow);
                 if (block) { swordCol = BlockShieldColor; swordGlow = BlockShieldColor * 0.6f; }
                 if (t < shieldFlashUntil) { swordCol = Color.white; swordGlow = Color.white * 2f; }
-                kBladeMat.SetColor("_BaseColor", swordCol);
-                kBladeMat.SetColor("_EmissionColor", swordGlow);
+                kBladeMat.SetColor(IdBaseColor, swordCol);
+                kBladeMat.SetColor(IdEmission, swordGlow);
             }
 
             if (trail != null) trail.emitting = s == CombatState.Active || (s == CombatState.Windup && p > 0.85f);
             bool visible = !dodgeFlicker || !dodge || Mathf.Repeat(t * 15f, 1f) < 0.6f;
             foreach (var r in all) if (r != slashR) r.enabled = visible;
+            if (kOutlineR != null) kOutlineR.enabled = visible && cue > 0f;
             if (slashR != null)
             {
                 float tilt = f.AttackIsHeavy ? 90f : ComboSlashTilt[comboShown];     // heavy: straight down (overhead cut)

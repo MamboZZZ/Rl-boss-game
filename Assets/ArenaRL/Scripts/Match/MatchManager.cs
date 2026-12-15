@@ -111,7 +111,11 @@ namespace ArenaRL
             // Headless / Editor quick test: same as the evaluation protocol.
             brA = MakeBrain(brainA, btwrWeights); brB = MakeBrain(brainB, btwrWeights);
             logging = logger != null;
-            if (logging) { logger.Open(runId); ReplayFile.WriteHeader(logger.LogFolder, brainA, brainB, btwrWeights, config); }
+            if (logging)
+            {
+                logger.Open(runId); ReplayFile.WriteHeader(logger.LogFolder, brainA, brainB, btwrWeights, config);
+                logger.WriteRunInfo("headless", brainA, brainB, seed, matchesToRun);
+            }
             StartMatch();
         }
 
@@ -152,6 +156,7 @@ namespace ArenaRL
             {
                 logger.Open(runId); LastLogFolder = logger.LogFolder;
                 ReplayFile.WriteHeader(logger.LogFolder, brainA, brainB, btwrWeights, config);
+                logger.WriteRunInfo(s.RunPrefix, brainA, brainB, seed, matchesToRun);
             }
             SetStarted?.Invoke(s);
             StartMatch();
@@ -322,8 +327,13 @@ namespace ArenaRL
                 if (brB is PlayerBrain) recB.Add(new ReplayFile.Input(fighterB.CurrentAction, fighterB.AimYaw));
             }
 
-            fighterA.Act(dt); fighterB.Act(dt);
-            fighterA.ResolveHits(); fighterB.ResolveHits();
+            // D-039: the fighter that moves first alternates every step (a CharacterController stops at the other capsule, so a
+            // fixed order favoured side A); hits are worked out for both before either is applied.
+            if (Step % 2 == 0) { fighterA.Act(dt); fighterB.Act(dt); }
+            else { fighterB.Act(dt); fighterA.Act(dt); }
+            fighterA.ComputeHit(); fighterB.ComputeHit();
+            fighterA.ApplyHit(); fighterB.ApplyHit();
+            fighterA.ApplyReaction(); fighterB.ApplyReaction();
             fighterA.RecordSnapshot(); fighterB.RecordSnapshot();
             Step++;
 

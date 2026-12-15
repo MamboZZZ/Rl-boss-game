@@ -22,10 +22,12 @@ namespace ArenaRL
     }
 
     /// Staggered (D-026): after a guard break; the fighter can do nothing until it ends.
-    public enum CombatState { Idle = 0, Windup = 1, Active = 2, Recovery = 3, Blocking = 4, Dodging = 5, Staggered = 6 }
+    /// Hitstun (D-039): after any other clean hit, shorter; the fighter can do nothing until it ends. Added last, so the
+    /// numbers of the older states (logs, observation order) do not change.
+    public enum CombatState { Idle = 0, Windup = 1, Active = 2, Recovery = 3, Blocking = 4, Dodging = 5, Staggered = 6, Hitstun = 7 }
 
     public static class CombatStates
     {
-        public const int Count = 7;
+        public const int Count = 8;
     }
 }

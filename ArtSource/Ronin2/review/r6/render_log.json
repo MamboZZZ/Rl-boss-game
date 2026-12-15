@@ -1,0 +1,82 @@
+{
+ "out_dir": "D:\\Unity\\Rl boss game\\ArtSource\\Ronin2\\review\\r6",
+ "frames": {
+  "n2_hit": 9,
+  "heavy_windup": 7,
+  "heavy_hit": 15,
+  "block": 2,
+  "stagger": 11,
+  "stepL": 10
+ },
+ "files": [
+  "01_full_front.png",
+  "02_full_34.png",
+  "03_full_side.png",
+  "04_full_back.png",
+  "05_face_front.png",
+  "06_face_34.png",
+  "07_game_red.png",
+  "08_game_blue.png",
+  "09_sil_front.png",
+  "10_sil_34.png",
+  "11_pose_n2_hit.png",
+  "12_pose_heavy_windup.png",
+  "13_pose_heavy_hit.png",
+  "14_pose_block.png",
+  "15_pose_stagger.png",
+  "16_pose_stepL.png",
+  "17_apose_front.png",
+  "18_apose_back.png"
+ ],
+ "poses": {
+  "idle": [
+   "Idle_swordRight",
+   1,
+   "Katana_Hold",
+   1
+  ],
+  "n2_hit": [
+   "Idle_swordRight",
+   1,
+   "Katana_N2",
+   9
+  ],
+  "heavy_windup": [
+   "Idle_swordRight",
+   1,
+   "Katana_Heavy",
+   7
+  ],
+  "heavy_hit": [
+   "Idle_swordRight",
+   1,
+   "Katana_Heavy",
+   15
+  ],
+  "block": [
+   "Idle_swordRight",
+   1,
+   "Katana_Block",
+   2
+  ],
+  "stagger": [
+   "Idle_swordRight",
+   1,
+   "Katana_Stagger",
+   11
+  ],
+  "stepL": [
+   "Katana_StepL",
+   10,
+   "Katana_Hold",
+   1
+  ],
+  "apose": [
+   "APOSE",
+   null,
+   null,
+   null
+  ]
+ },
+ "blender": "5.3.0"
+}

@@ -31,7 +31,7 @@ namespace ArenaRL
         // Local directions of the wall rays: front, front-right, back-right, back, back-left, front-left.
         public static readonly float[] RayAngles = { 0f, 60f, 120f, 180f, 240f, 300f };
 
-        public const int VectorSize = 2 + 2 + 1 + 2 + 1 + 2 + 2 + CombatStates.Count * 2 + 1 + 2 + 2 + 6 + 1;   // 38 (D-026)
+        public const int VectorSize = 2 + 2 + 1 + 2 + 1 + 2 + 2 + CombatStates.Count * 2 + 1 + 2 + 2 + 6 + 1;   // 40 (D-039; 38 in D-026)
 
         /// Normalised vector for the RL agent. Scales come from the arena config so RQ3 changes stay in range.
         public void WriteTo(float[] v, ArenaConfig cfg)

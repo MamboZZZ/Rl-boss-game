@@ -7,6 +7,9 @@ namespace ArenaRL
     [CreateAssetMenu(menuName = "ArenaRL/Arena Config", fileName = "ArenaConfig")]
     public class ArenaConfig : ScriptableObject
     {
+        /// Version of the game rules, written to every run's run.json and MatchLogs/index.csv. Change it with every rule decision.
+        public const string RulesVersion = "v40";
+
         [Header("Decisions")]
         [Tooltip("Physics steps between decisions. 5 steps at 0.02 s = 10 decisions/s ([14], [9]).")]
         public int decisionPeriod = 5;
@@ -63,6 +66,16 @@ namespace ArenaRL
         [Tooltip("A heavy hit on a blocking defender (inside the block cone) staggers it: no move, turn, attack, block or dodge. " +
                  "1.2 s: just longer than the breaker's fastest light follow-up (heavy cooldown 1.2 - heavy wind-up 0.45 + light wind-up 0.3 + active 0.1 = 1.15 s), so a guard break can be punished.")]
         public float staggerDuration = 1.2f;
+
+        [Header("Hit reaction, D-039 (proposed)")]
+        [Tooltip("A clean (unblocked) hit that is not a guard break cancels the victim's attack (any phase, light or heavy; the cooldown " +
+                 "stays spent) and stuns it: no move, turn, attack, block or dodge. 0.40 s = N1 active + recovery, so after a clean N1 both " +
+                 "fighters are free at about the same time. No published value.")]
+        public float hitstunDuration = 0.4f;
+        [Tooltip("D-039 addendum: a light attack (N1-N4) whose active phase ends without contact (no hit, no block: out of range or " +
+                 "dodged) recovers this much longer, so a whiff can be punished on reaction: 0.23 s reaction [115] + 0.30 s N1 wind-up = 0.53 s " +
+                 "< 0.30 + 0.25 s. Heavy unchanged. No published value.")]
+        public float missRecoveryExtra = 0.25f;
 
         [Header("Reaction delay (D-020)")]
         [Tooltip("Every non-human brain sees the opponent this many seconds late. 230 ms as in Blade & Soul [9]; rounded up to whole physics steps.")]

@@ -1,0 +1,35 @@
+Ronin skin (Ronin.fbx, Ronin_Face.png, Ronin_Face.mat, Ronin_HitOutline.mat, Materials/*.mat)
+
+Skeleton and animation clips: based on Quaternius, "Universal Animation Library" [125] and "Universal Animation Library 2" [126]
+  License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
+  Source: https://quaternius.com/packs/universalanimationlibrary.html and .../universalanimationlibrary2.html
+          (Standard zips from quaternius.itch.io, downloaded 2026-12-04; License.txt inside: ArtSource/UAL1, ArtSource/UAL2).
+  The rig was reshaped (ArtSource/tools/samurai_rig.py) and the clips adapted (samurai_katana.py, samurai_steps.py,
+  samurai_export.py) in ArtSource/SamuraiRig.blend.
+
+Mesh, materials and katana: original, modelled in Blender for this project with Claude Code (AI-assisted), exported by
+  ArtSource/tools/ronin_export.py.
+
+Face texture (Ronin_Face.png): drawn for this project; the reference was a portrait the student generated with Gemini
+  (AI-generated reference, disclosed). Source files: ArtSource/Ronin2/tools/face.png.
+
+The Quaternius knight (Knight Pack, CC0) and the first samurai skin were removed on 2026-12-14; they and their licence
+file remain in the git history.
+
+Materials (Materials/*.mat, Ronin_Face.mat, Ronin_HitOutline.mat) and the hit-stun shader (Art/Shaders/ArenaHitOutline.shader):
+  made for this project with Claude Code (AI-assisted), 2026-12-15; URP Lit settings only, no third-party textures.
+
+Round 3 (2026-12-15): Ronin.fbx replaced by ArtSource/Ronin2/export_r3/Ronin_r3.fbx (same rig and 17 clips), and the 15
+textures in Textures/ copied from ArtSource/Ronin2/textures_r3/. Both were made by the maker agent in Blender for this project
+(Claude Code, AI-assisted; the art-review loop rules forbid downloads and AI-generated images). The face is painted into
+Skin_BaseColor; Ronin_Face.png/.mat are no longer used by this model.
+
+Round 4 (2026-12-15): Ronin.fbx and the 15 textures in Textures/ replaced by ArtSource/Ronin2/export_r4/Ronin_r4.fbx and
+ArtSource/Ronin2/textures_r4/ (same origin as round 3: made by the maker agent in Blender for this project).
+
+Round 5 (2026-12-15, final art-loop round): Ronin.fbx and Textures/ replaced by ArtSource/Ronin2/export_r5/Ronin_r5.fbx and
+ArtSource/Ronin2/textures_r5/ (same origin as rounds 3-4).
+
+Round 6 (2026-12-15): Ronin.fbx and Textures/ replaced by ArtSource/Ronin2/export_r6/Ronin_r6.fbx and
+ArtSource/Ronin2/textures_r6/ (same origin as rounds 3-5). The import now keeps up to 8 bone weights per vertex
+(Skin Weights Custom, min weight 0.001); no new third-party files.

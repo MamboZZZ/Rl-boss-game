@@ -7,8 +7,118 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
+      name: ArmorDark_GiLining
+    second: {fileID: 2100000, guid: 8109b5f61bd5eee429261a74d55f7259, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Armor_Gi
+    second: {fileID: 2100000, guid: b46940ba4709fca42b30f95cfdf87274, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
       name: KN_FaceTex
     second: {fileID: 2100000, guid: 68fcaa54073d30144b6368614c879d60, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Katana_Blade
+    second: {fileID: 2100000, guid: b08128b1387619640a9c2517b26b28f4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Katana_Brass
+    second: {fileID: 2100000, guid: 49f5e2037640dc24c91fd6124af8ab94, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Katana_Iron
+    second: {fileID: 2100000, guid: 5bd590b2b540d5146b14799f1ec8a69f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Katana_Ito
+    second: {fileID: 2100000, guid: 39aa35fd17d6c6a4aabf3cfc10b050a9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Katana_Same
+    second: {fileID: 2100000, guid: 44faa8c788967894598ede3ed61a8f85, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Cloth
+    second: {fileID: 2100000, guid: 4ef6342e86054d643b65fd13f7e34ea4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Hair
+    second: {fileID: 2100000, guid: 2b195c696069720419d08368f273eef5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Hakama
+    second: {fileID: 2100000, guid: a6c3b842b084521478560814f3be2ce3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Hakama_In
+    second: {fileID: 2100000, guid: 92325d8d95ad43e42b546fce1e6c7b2a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Hakama_dk
+    second: {fileID: 2100000, guid: 94d1c2d6a14f286428e15a6bff29a8b1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Hakama_dk_In
+    second: {fileID: 2100000, guid: 348bd35331973f54d81708ca5f5bcfab, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Props
+    second: {fileID: 2100000, guid: 4bd78cc68091db248970b967da806da9, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Tabi
+    second: {fileID: 2100000, guid: 42bdc751d49be1349a45459e94b25a38, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Tie
+    second: {fileID: 2100000, guid: 9f0c51472f74b06499f57559d27f2fdd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_White
+    second: {fileID: 2100000, guid: fbc907b122415dc4e96f6158e07f41d6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Ronin_Wood
+    second: {fileID: 2100000, guid: c75464464e62228478ceb722698a29df, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Saya_Cord
+    second: {fileID: 2100000, guid: 88839084f55f2384bb733110ded82dcc, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Saya_Horn
+    second: {fileID: 2100000, guid: 120acbe336cdd9f46b4ea06aea229227, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Saya_Lacquer
+    second: {fileID: 2100000, guid: bf194754d5336d14a9c576fb41e6aca3, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Skin
+    second: {fileID: 2100000, guid: 2b4a4e9d28789e04a9a1dc147e2ff619, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
@@ -551,8 +661,8 @@ ModelImporter:
     weldVertices: 1
     bakeAxisConversion: 0
     preserveHierarchy: 1
-    skinWeightsMode: 0
-    maxBonesPerVertex: 4
+    skinWeightsMode: 1
+    maxBonesPerVertex: 8
     minBoneWeight: 0.001
     optimizeBones: 1
     generateMeshLods: 0

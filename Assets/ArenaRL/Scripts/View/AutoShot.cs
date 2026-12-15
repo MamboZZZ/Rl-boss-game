@@ -7,7 +7,7 @@ namespace ArenaRL
     /// Screenshot tool for checking the visuals without clicking: runs only with "-autoshot <folder>".
     /// ArenaRL.exe -autoshot shots -screen-width 1280 -screen-height 720 -screen-fullscreen 0
     /// Takes: menu, AI vs AI overview, side shots of wind-up onset / wind-up / active / block / dodge / heavy / strafe /
-    /// backwards, a guard break and a blocked hit, a follow camera at the wall, first-person, Player vs AI, then quits.
+    /// backwards, a guard break and a blocked hit, a hit-stun (D-039), a follow camera at the wall, first-person, Player vs AI, then quits.
     /// Logs are off in every set it starts; the scripted brains below exist only in this tool.
     public class AutoShot : MonoBehaviour
     {
@@ -64,6 +64,8 @@ namespace ArenaRL
                     {
                         rig.Side(k);
                         yield return null; yield return null;
+                        // The wind-up can be cut short by a hit while the camera moves (r4 shot showed a hit-stun): try again later.
+                        if (f.State != CombatState.Windup || !f.AttackIsHeavy) break;
                         heavyDone = true;
                         yield return Shot($"2_HeavyWindup_{Side(k)}");
                         break;
@@ -107,9 +109,15 @@ namespace ArenaRL
                 else if (!back && backFor > 0.25f) { back = true; name = "5_backwards_blue"; }
                 if (name != null)
                 {
+                    var before = f.State;
                     rig.Side(0);
                     yield return null; yield return null;
-                    yield return Shot(name);
+                    // A heavy wind-up or swing can be interrupted while the camera moves: skip the shot and try again later.
+                    if (f.State != before && (name == "2_HeavyWindup_blue" || name == "2_HeavyActive_blue"))
+                    {
+                        if (name == "2_HeavyWindup_blue") heavyDone = false; else heavyActive = false;
+                    }
+                    else yield return Shot(name);
                 }
                 yield return null;
             }
@@ -132,6 +140,9 @@ namespace ArenaRL
             yield return new WaitForSecondsRealtime(0.15f);
             yield return Shot("8_stagger_red");                           // D-026: red's guard is broken
             yield return HitShot(match, rig, Combat.Attack, "6_blocked_red");
+            yield return StunShot(match, rig);                            // D-039: hit-stun after a clean light hit
+            yield return CloseSunShots(match, rig);                       // material check (URP Lit skin, 2026-12-15)
+            yield return HeavyWindupShot(match, rig);                     // controlled heavy wind-up (replaces the chance shot)
 
             // Combo N1-N4 (D-026): blue presses attack every decision next to an idle red; one shot per step, mid-cut.
             match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
@@ -150,7 +161,9 @@ namespace ArenaRL
             }
             if (System.Array.IndexOf(comboDone, false) >= 0) Debug.LogWarning("[ArenaRL] AutoShot: combo steps missing");
 
-            // Quickstep (D-026): blue dashes left, then forward; shot at the low point.
+            // Quickstep (D-026): blue dashes left, then forward; shot at the low point. The dodge flicker is off, as for the
+            // dodge shot above: with it on, the fighter is hidden in 40% of frames (it hid blue in r3's quickstep_left shot).
+            foreach (var v in views) if (v != null) v.dodgeFlicker = false;
             foreach (var (mv, st, shot) in new[] { (Move.None, Strafe.Left, "10_quickstep_left_blue"), (Move.Forward, Strafe.None, "10_quickstep_fwd_blue") })
             {
                 match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
@@ -164,6 +177,7 @@ namespace ArenaRL
                     yield return null;
                 yield return Shot(shot);
             }
+            foreach (var v in views) if (v != null) v.dodgeFlicker = true;
 
             // Follow camera at the wall (review item 4): blue walks backwards into the wall, then the AI follow camera looks
             // past blue at red. Every other point of the arena lies inward, so the unclamped camera would be behind the wall.
@@ -186,8 +200,11 @@ namespace ArenaRL
             yield return new WaitForSecondsRealtime(1.5f);
             yield return Shot("3_first_person");
 
+            // Player vs AI: the player is blue (playerSide 0). No mouse here, so the aim is turned to red every frame, as a
+            // player would; otherwise blue keeps its spawn yaw and red can walk into the over-the-shoulder view (r4 shot).
             match.BeginSet(new GameSetup { mode = GameMode.PvAI, aiA = BrainType.FSM, matches = 0, writeLogs = false });
-            yield return new WaitForSecondsRealtime(2.5f);
+            float pvaiUntil = Time.realtimeSinceStartup + 2.5f;
+            while (Time.realtimeSinceStartup < pvaiUntil) { rig.AimAt(match.fighterB.transform.position); yield return null; }
             yield return Shot("4_player_vs_ai");
 
             // D-038: summary between matches, replay HUD, replay end card, replay browser.
@@ -214,6 +231,9 @@ namespace ArenaRL
             ui.OpenReplays();
             yield return new WaitForSecondsRealtime(0.5f);
             yield return Shot("13_replay_browser");
+            ui.OpenReplays("FSM");
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return Shot("13_replay_browser_fsm");
             Application.Quit();
         }
 
@@ -234,6 +254,100 @@ namespace ArenaRL
             match.fighterA.HitLanded -= onHit;
             if (hit) yield return Shot(name);
             else Debug.LogWarning("[ArenaRL] AutoShot: no hit for " + name);
+        }
+
+        /// D-039: blue walks up and lands a light attack on red, who turns to face blue but never attacks. Shoots red from the side about 0.15 s into
+        /// its hit-stun (after the white hit flash), then once more near the end of the stun.
+        IEnumerator StunShot(MatchManager match, CameraRig rig)
+        {
+            match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
+            yield return null;
+            match.fighterA.Brain = new ScriptBrain(match.config, Combat.Attack, blocker: false);
+            match.fighterB.Brain = new ScriptBrain(match.config, Combat.None, blocker: false);   // faces blue, never attacks
+            rig.Side(1);
+            var red = match.fighterB;
+            float giveUp = Time.realtimeSinceStartup + 12f;
+            while (!(red.State == CombatState.Hitstun && red.StateProgress >= 0.35f) && Time.realtimeSinceStartup < giveUp) yield return null;
+            if (red.State != CombatState.Hitstun) { Debug.LogWarning("[ArenaRL] AutoShot: no hit-stun"); yield break; }
+            yield return Shot("9_hitstun_red");
+            // Close look at the cue on the body (r5: pleats): 2.6 m from red, square to the blue-red line, on the sun's side
+            // of it, so blue stands beside red rather than in front. The rig is off for this one frame.
+            var cam = rig.GetComponent<Camera>();
+            if (cam != null && red.State == CombatState.Hitstun)
+            {
+                Vector3 line = match.fighterA.transform.position - red.transform.position; line.y = 0f;
+                Vector3 perp = Vector3.Cross(Vector3.up, line.sqrMagnitude > 1e-4f ? line.normalized : Vector3.forward);
+                if (RenderSettings.sun != null && Vector3.Dot(perp, -RenderSettings.sun.transform.forward) < 0f) perp = -perp;
+                rig.enabled = false;
+                Vector3 look = red.transform.position + Vector3.up * 0.2f;
+                cam.transform.position = look + perp * 2.6f + Vector3.up * 0.2f;
+                cam.transform.LookAt(look);
+                yield return null;
+                yield return Shot("9_hitstun_close_red");
+                rig.enabled = true;
+            }
+            while (red.State == CombatState.Hitstun && red.StateProgress < 0.8f) yield return null;
+            if (red.State == CombatState.Hitstun) yield return Shot("9_hitstun_late_red");
+        }
+
+        /// Heavy wind-up of blue (glow and pose) against an idle red that never attacks, so nothing interrupts it. The chance
+        /// shots in AI play were sometimes cut short by a hit while the camera moved (r4). Overwrites 2_HeavyWindup_blue.
+        IEnumerator HeavyWindupShot(MatchManager match, CameraRig rig)
+        {
+            match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
+            yield return null;
+            match.fighterA.Brain = new ScriptBrain(match.config, Combat.Heavy, blocker: false);
+            match.fighterB.Brain = new HoldBrain(FighterAction.Idle);
+            rig.Side(0);
+            var blue = match.fighterA;
+            float giveUp = Time.realtimeSinceStartup + 12f;
+            while (!(blue.State == CombatState.Windup && blue.AttackIsHeavy && blue.StateProgress > 0.7f) && Time.realtimeSinceStartup < giveUp) yield return null;
+            if (blue.State == CombatState.Windup) yield return Shot("2_HeavyWindup_blue");
+            else Debug.LogWarning("[ArenaRL] AutoShot: no heavy wind-up");
+        }
+
+        /// Material check: each fighter standing idle, close up (2.4 m) from the sun's side, so the textures and the team
+        /// colour are seen in direct light. The rig is off for these two shots; the camera is turned away from the other
+        /// fighter if it would stand in the way.
+        IEnumerator CloseSunShots(MatchManager match, CameraRig rig)
+        {
+            match.BeginSet(new GameSetup { mode = GameMode.AIvAI, aiA = BrainType.Random, aiB = BrainType.Random, matches = 0, writeLogs = false });
+            yield return null;
+            match.fighterA.Brain = new HoldBrain(FighterAction.Idle);
+            match.fighterB.Brain = new HoldBrain(FighterAction.Idle);
+            yield return new WaitForSecondsRealtime(0.6f);
+            var cam = rig.GetComponent<Camera>();
+            if (cam == null) cam = Camera.main;
+            var sun = RenderSettings.sun;
+            Vector3 toSun = sun != null ? -sun.transform.forward : Vector3.back;
+            toSun.y = 0f; toSun = toSun.sqrMagnitude > 1e-4f ? toSun.normalized : Vector3.back;
+            rig.enabled = false;
+            for (int k = 0; k < 2; k++)
+            {
+                var f = k == 0 ? match.fighterA : match.fighterB;
+                var other = k == 0 ? match.fighterB : match.fighterA;
+                Vector3 dir = toSun, toOther = other.transform.position - f.transform.position; toOther.y = 0f;
+                if (Vector3.Angle(dir, toOther) < 35f) dir = Quaternion.Euler(0f, 50f, 0f) * dir;
+                Vector3 target = f.transform.position + Vector3.up * 0.3f;
+                cam.transform.position = target + dir * 2.4f + Vector3.up * 0.25f;
+                cam.transform.LookAt(target);
+                yield return null; yield return null;
+                yield return Shot($"14_close_sun_{Side(k)}");
+            }
+            for (int k = 0; k < 2; k++)                                  // face check (r6): 0.9 m in front of the head bone
+            {
+                var f = k == 0 ? match.fighterA : match.fighterB;
+                Transform head = FindDeep(f.transform, "Head");
+                Vector3 target = head != null ? head.position + Vector3.up * 0.05f : f.transform.position + Vector3.up * 1.6f;
+                Vector3 fwd = f.transform.forward; fwd.y = 0f; fwd.Normalize();
+                float side = Vector3.Dot(Vector3.Cross(Vector3.up, fwd), toSun) >= 0f ? 25f : -25f;
+                Vector3 dir = Quaternion.Euler(0f, side, 0f) * fwd;      // turned a little toward the sun side
+                cam.transform.position = target + dir * 0.9f + Vector3.up * 0.05f;
+                cam.transform.LookAt(target);
+                yield return null; yield return null;
+                yield return Shot($"15_face_{Side(k)}");
+            }
+            rig.enabled = true;
         }
 
         /// Screenshot helper brain: always returns the same action.
@@ -267,6 +381,13 @@ namespace ArenaRL
                 bool go = close && BotUtil.Facing(o, cfg) && (spam || (o.AttackReady && o.selfState == CombatState.Idle));
                 return new FighterAction(close ? Move.None : Move.Forward, Strafe.None, turn, go ? attack : Combat.None);
             }
+        }
+
+        static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t) { var r = FindDeep(c, name); if (r != null) return r; }
+            return null;
         }
 
         IEnumerator Shot(string name)

@@ -11,7 +11,9 @@ namespace ArenaRL.EditorTools
     /// Menu "ArenaRL > Build Arena Scene": builds the whole arena from code, so the scene can always be rebuilt
     /// the same way (and Claude can set it up without clicking in the Editor).
     /// Game objects that matter for the game: fight floor height, the collision wall ring (layer ArenaWall), the two fighters,
-    /// MatchManager. Everything else (colosseum, lights, post-processing, UI, effects) is for people watching (D-017).
+    /// MatchManager. Everything else (ronin skin, forest clearing, lights, post-processing, UI, effects) is for people watching
+    /// (D-017). The live Arena.unity is edited in place by the skin, scenery, effects and sound tools (D-021 rule: object IDs
+    /// stay the same, so the headless baseline still applies); a full rebuild here makes new object IDs.
     public static class ArenaSceneBuilder
     {
         const string Root = "Assets/ArenaRL";
@@ -28,7 +30,7 @@ namespace ArenaRL.EditorTools
             foreach (var d in new[] { "Scenes", "Config", "Materials", "Generated", "UI" })
                 Directory.CreateDirectory(Path.Combine(Application.dataPath, "ArenaRL", d));
             AssetDatabase.Refresh();
-            KnightImport.Setup();                                     // knight import settings (generic rig, named clips)
+            RoninImport.Setup();                                      // ronin import settings (generic rig, named clips, face material)
 
             RenderSetup.EnsurePipeline();
             var post = RenderSetup.EnsureProfile();
@@ -44,7 +46,6 @@ namespace ArenaRL.EditorTools
             var wallMat = ArenaDecor.Lit("Wall", new Color(0.52f, 0.47f, 0.41f), 0.1f);
             var blueMat = ArenaDecor.Lit("FighterA_Blue", Blue);
             var redMat = ArenaDecor.Lit("FighterB_Red", Red);
-            var partMat = ArenaDecor.Lit("FighterPart", Color.white, 0.35f, Color.black);   // emission on, set per part
             var teleMat = ArenaDecor.Fx("Telegraph", null, Color.white);
             var fxMat = ArenaDecor.Fx("FxGlow", dot, new Color(2.5f, 2.5f, 2.5f, 1f));       // > 1 so sparks and trails bloom
             var dustMat = ArenaDecor.Fx("FxDust", dot, Color.white);                          // tint 1: sand dust must not bloom white
@@ -102,33 +103,9 @@ namespace ArenaRL.EditorTools
                 w.GetComponent<Renderer>().sharedMaterial = wallMat;
             }
 
-            // ---- colosseum (decoration only) ----
-            var crowdColors = new[]
-            {
-                new Color(0.55f, 0.2f, 0.18f), new Color(0.22f, 0.32f, 0.55f), new Color(0.75f, 0.68f, 0.5f), new Color(0.35f, 0.45f, 0.28f),
-                new Color(0.6f, 0.45f, 0.2f), new Color(0.42f, 0.3f, 0.45f), new Color(0.8f, 0.78f, 0.72f), new Color(0.3f, 0.26f, 0.22f)
-            };
-            var crowdMats = new Material[crowdColors.Length];
-            for (int i = 0; i < crowdColors.Length; i++) crowdMats[i] = ArenaDecor.Lit("Crowd_" + i, crowdColors[i], 0.05f);
-            var decor = new GameObject("Colosseum").transform;
-            ArenaDecor.Build(cfg, decor,
-                sand: ArenaDecor.Lit("Sand", new Color(0.78f, 0.67f, 0.5f), 0.05f),
-                sandDark: ArenaDecor.Lit("SandDark", new Color(0.62f, 0.51f, 0.37f), 0.05f),
-                stoneA: ArenaDecor.Lit("StoneA", new Color(0.62f, 0.57f, 0.5f), 0.08f),
-                stoneB: ArenaDecor.Lit("StoneB", new Color(0.55f, 0.5f, 0.44f), 0.08f),
-                stoneLight: ArenaDecor.Lit("StoneLight", new Color(0.74f, 0.7f, 0.63f), 0.1f),
-                outerGround: ArenaDecor.Lit("OuterGround", new Color(0.42f, 0.38f, 0.31f), 0.03f),
-                hills: ArenaDecor.Lit("Hills", new Color(0.33f, 0.37f, 0.3f), 0.02f),
-                wood: ArenaDecor.Lit("Wood", new Color(0.3f, 0.2f, 0.13f), 0.15f),
-                flame: ArenaDecor.Lit("Flame", new Color(1f, 0.55f, 0.15f), 0f, new Color(4f, 1.7f, 0.4f)),
-                blueCloth: ArenaDecor.Lit("BlueCloth", new Color(0.18f, 0.36f, 0.8f), 0.05f),
-                redCloth: ArenaDecor.Lit("RedCloth", new Color(0.78f, 0.2f, 0.16f), 0.05f),
-                gold: ArenaDecor.Lit("Gold", new Color(0.85f, 0.66f, 0.25f), 0.55f, null, 0.8f),
-                crowdMats: crowdMats);
-
             // ---- fighters and match ----
-            var fa = MakeFighter("Fighter_A", 0, blueMat, Blue, partMat, teleMat, fxMat, hideA, cfg, wallLayer, new Vector3(-3f, 1f, 0f));
-            var fb = MakeFighter("Fighter_B", 1, redMat, Red, partMat, teleMat, fxMat, hideB, cfg, wallLayer, new Vector3(3f, 1f, 0f));
+            var fa = MakeFighter("Fighter_A", 0, blueMat, Blue, teleMat, fxMat, hideA, cfg, wallLayer, new Vector3(-3f, 1f, 0f));
+            var fb = MakeFighter("Fighter_B", 1, redMat, Red, teleMat, fxMat, hideB, cfg, wallLayer, new Vector3(3f, 1f, 0f));
 
             var mgrGo = new GameObject("MatchManager");
             var logger = mgrGo.AddComponent<MatchLogger>();
@@ -162,6 +139,7 @@ namespace ArenaRL.EditorTools
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings(ScenePath);
             AssetDatabase.SaveAssets();
+            ForestScenery.UseForestInScene();                         // scenery (D-031): forest model, wall renderers off, fog
             Debug.Log("[ArenaRL] Arena scene built at " + ScenePath);
         }
 
@@ -178,7 +156,7 @@ namespace ArenaRL.EditorTools
             return list.ToArray();
         }
 
-        static Fighter MakeFighter(string name, int team, Material body, Color teamColor, Material partMat, Material teleMat, Material fxMat,
+        static Fighter MakeFighter(string name, int team, Material body, Color teamColor, Material teleMat, Material fxMat,
                                    int hideLayer, ArenaConfig cfg, int wallLayer, Vector3 pos)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -192,9 +170,9 @@ namespace ArenaRL.EditorTools
             var f = go.AddComponent<Fighter>();
             f.teamId = team; f.config = cfg; f.wallMask = 1 << wallLayer;
             var view = go.AddComponent<FighterView>();                 // the visible character, built at start-up
-            view.teamColor = teamColor; view.partMaterial = partMat; view.telegraphMaterial = teleMat; view.fxMaterial = fxMat;
+            view.teamColor = teamColor; view.telegraphMaterial = teleMat; view.fxMaterial = fxMat;
             view.firstPersonHideLayer = hideLayer;
-            KnightImport.AssignKnight(view);                          // CC0 knight with katana and scabbard (D-019, D-025)
+            RoninImport.AssignRonin(view);                            // ronin skin on the samurai rig (D-028)
             return f;
         }
 
