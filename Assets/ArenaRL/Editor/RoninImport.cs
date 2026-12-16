@@ -19,7 +19,7 @@ namespace ArenaRL.EditorTools
     public static class RoninImport
     {
         public const string Dir = "Assets/ArenaRL/Art/Ronin";
-        public const string RoninPath = Dir + "/Ronin.fbx";
+        public const string RoninPath = Dir + "/Ronin_r8.fbx";
         public const string FaceTexPath = Dir + "/Ronin_Face.png";
         public const string FaceMatPath = Dir + "/Ronin_Face.mat";
         public const string MatDir = Dir + "/Materials";
@@ -28,14 +28,14 @@ namespace ArenaRL.EditorTools
         public const string OutlineMatPath = Dir + "/Ronin_HitOutline.mat";
         const string OutlineShaderPath = "Assets/ArenaRL/Art/Shaders/ArenaHitOutline.shader";
         const string FaceSource = "KN_FaceTex";                       // the face overlay's material name in the FBX
-        static readonly string[] Looping = { "Idle_swordRight", "Walking", "Run_swordRight", "Katana_Hold", "Jump" };
+        static readonly string[] Looping = { "Idle_swordRight", "Walking", "Run_swordRight", "Katana_Hold", "Stride", "Footwork", "Jump" };
 
         // Gi colours per team (sRGB). Blue (proposed, round 4): 345896, the maker's value so the textured gi reads as a steady
         // mid indigo; it was 2c4a7e (the student's ref 2, round 2). Red (proposed): ref 1's gi, the value the
         // maker uses in Blender (r2_build.py 843a36). Re-measured 2026-12-15, median of four gi patches of ref 1: 873f39
         // front chest, 793832 side, 74342e sleeve, 6e322e back. The old red (1, 0.3, 0.25) read orange. The effects
         // (trail, slash, wind-up glow) keep the brighter FighterView.teamColor.
-        public static readonly Color BlueGi = Hex("345896"), RedGi = Hex("843a36");
+        public static readonly Color BlueGi = Hex("485a79"), RedGi = Hex("954d44");
 
         static Color Hex(string h) => new Color(System.Convert.ToInt32(h.Substring(0, 2), 16) / 255f,
             System.Convert.ToInt32(h.Substring(2, 2), 16) / 255f, System.Convert.ToInt32(h.Substring(4, 2), 16) / 255f, 1f);
@@ -46,6 +46,8 @@ namespace ArenaRL.EditorTools
         /// cut, not at the clip's end, and the layer then fades to the hold over ~0.2 s (the clips end in their own stance).
         public static void AssignRonin(FighterView view)
         {
+            view.contactMaterial = AssetDatabase.LoadAssetAtPath<Material>(Dir + "/FootContact.mat");
+            view.dodgeFlicker = false;
             view.knightModel = AssetDatabase.LoadAssetAtPath<GameObject>(RoninPath);
             view.knightClips = AssetDatabase.LoadAllAssetsAtPath(RoninPath).OfType<AnimationClip>()
                 .Where(c => !c.name.StartsWith("__preview")).ToArray();
@@ -66,6 +68,25 @@ namespace ArenaRL.EditorTools
 
         /// Batch: -executeMethod ArenaRL.EditorTools.RoninImport.UseRoninInScene. Edits Arena.unity in place (D-021 rule):
         /// only the FighterView fields change, so object IDs and order stay the same and the headless baseline still applies.
+        public static void BuildRoninReview()
+        {
+            UseRoninInScene();
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(RoninPath);
+            var skin = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var clips = AssetDatabase.LoadAllAssetsAtPath(RoninPath).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview")).ToArray();
+            if (skin == null || skin.sharedMaterials.Any(m => m == null || m.shader == null || !m.shader.isSupported) || clips.Length < 20)
+                throw new System.InvalidOperationException("Ronin review has missing assets");
+            foreach (var m in skin.sharedMaterials)
+            {
+                if (!(m.name.StartsWith("R8_") || m.name == "Armor_Brocade")) continue;
+                bool mapped = m.GetTexture("_BaseMap") != null && m.GetTexture("_BumpMap") != null &&
+                              (m.name == "R8_Mantle" || m.GetTexture("_MetallicGlossMap") != null);
+                if (!mapped) throw new System.InvalidOperationException($"Check texture bindings on {m.name}");
+            }
+            Debug.Log($"[RoninReview] clips={clips.Length} verts={skin.sharedMesh.vertexCount} bones={skin.bones.Length} surfaces={string.Join(",", skin.sharedMaterials.Select(m => m.name))}");
+            ArenaBuild.BuildWindows();
+        }
+
         [MenuItem("ArenaRL/Ronin/Use ronin in open scene")]
         public static void UseRoninInScene()
         {
@@ -105,12 +126,18 @@ namespace ArenaRL.EditorTools
         /// renderer already adds SSAO, so skin gets half strength; everything else full.
         public static float OcclusionOf(string name)
         {
-            return name.ToLowerInvariant().Contains("skin") ? 0.5f : 1f;
+            return name.ToLowerInvariant().Contains("skin") ? 0.23f : 1f;
         }
 
         [MenuItem("ArenaRL/Ronin/Apply ronin import settings")]
         public static void Setup()
         {
+            var contact = AssetDatabase.LoadAssetAtPath<Material>(Dir + "/FootContact.mat");
+            if (contact == null)
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/FootContact.shader");
+                AssetDatabase.CreateAsset(new Material(shader), Dir + "/FootContact.mat");
+            }
             // face texture: drawn features on a transparent background; alpha is the cut-out mask
             var ti = (TextureImporter)AssetImporter.GetAtPath(FaceTexPath);
             if (ti != null)
@@ -143,11 +170,16 @@ namespace ArenaRL.EditorTools
 
             var mi = (ModelImporter)AssetImporter.GetAtPath(RoninPath);
             if (mi == null) { Debug.LogError("[ArenaRL] " + RoninPath + " not found"); return; }
+            // Texture imports can reload the model importer and clear pending remaps.
+            // Resolve every surface first, then bind the final asset identifiers in a single pass.
+            EnsureLitMaterials(lit);
+            mi = (ModelImporter)AssetImporter.GetAtPath(RoninPath);
             mi.animationType = ModelImporterAnimationType.Generic;
             mi.preserveHierarchy = true;
             mi.isReadable = true;                                       // katana tip and the hit-stun outline mesh read its vertices
             mi.importAnimation = true;
             mi.importCameras = false; mi.importLights = false;
+            mi.animationCompression = ModelImporterAnimationCompression.Off;
             mi.resampleCurves = false;                                  // keep the 30 fps keys as baked
             mi.importTangents = ModelImporterTangents.CalculateMikk;    // MikkTSpace, the tangent space Blender bakes normal maps in
             // Keep every authored influence (r6: 160 shoulder/hair vertices have 5-6; the "Standard" 4-bone cut moved them by
@@ -156,7 +188,11 @@ namespace ArenaRL.EditorTools
             mi.maxBonesPerVertex = 8;
             mi.minBoneWeight = 0.001f;
             mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), FaceSource), face);
-            EnsureLitMaterials(mi, lit);
+            foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { MatDir }))
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+                mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), m.name), m);
+            }
             var clips = mi.defaultClipAnimations;
             foreach (var c in clips)
             {
@@ -173,7 +209,7 @@ namespace ArenaRL.EditorTools
         /// One URP Lit .mat per FBX material (except the face overlay), made the first time a name appears, with the
         /// model's own flat colour, and remapped onto the model. Existing .mat files keep their colour; the shader settings
         /// and textures are applied again every time, so this code is where the values live.
-        static void EnsureLitMaterials(ModelImporter mi, Shader lit)
+        static void EnsureLitMaterials(Shader lit)
         {
             if (!AssetDatabase.IsValidFolder(MatDir)) AssetDatabase.CreateFolder(Dir, "Materials");
             // Materials still embedded in the FBX = names not remapped yet (a new export can bring new ones).
@@ -191,8 +227,10 @@ namespace ArenaRL.EditorTools
             {
                 var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
                 m.shader = lit;
-                if (SetupLit(m, m.name, TexDir)) textured++;
-                mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), m.name), m);
+                if (m.name.StartsWith("R8_") || m.name == "Armor_Brocade")
+                {
+                    if (SetupLit(m, m.name, TexDir)) textured++;
+                }
                 n++;
             }
             Debug.Log($"[ArenaRL] ronin: {n} URP Lit materials in {MatDir}, {textured} with textures from {TexDir}");
@@ -237,6 +275,25 @@ namespace ArenaRL.EditorTools
             // keyword setup from switching it off for a black colour.
             m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             BaseShaderGUI.SetMaterialKeywords(m, LitGUI.SetMaterialKeywords);   // URP's own keyword and queue setup
+            if (surfaceName == "Ronin_Cloth" || surfaceName == "Armor_Gi" || surfaceName == "Armor_Panels") m.SetFloat("_Cull", 0);
+            if (surfaceName == "Skin") m.SetFloat("_BumpScale", .52f);
+            if (surfaceName == "Armor_Brocade" || surfaceName == "R8_Craft") m.SetFloat("_Cull", 0);
+            if (surfaceName == "R8_Face") m.SetFloat("_BumpScale", .63f);
+            if (surfaceName == "R8_Mantle")
+            {
+                m.SetFloat("_Smoothness", .19f);
+                m.SetFloat("_BumpScale", .8f);
+            }
+            if (surfaceName == "Ronin_Fur" || surfaceName == "R8_Mantle")
+            {
+                m.SetFloat("_Cull", 0);
+                m.SetFloat("_AlphaClip", 1f);
+                m.SetFloat("_Cutoff", .46f);
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            if (surfaceName == "Ronin_Visage") m.SetFloat("_Smoothness", .28f);
             m.EnableKeyword("_EMISSION");
             EditorUtility.SetDirty(m);
             return any;

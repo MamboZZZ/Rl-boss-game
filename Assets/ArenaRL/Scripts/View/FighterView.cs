@@ -18,7 +18,7 @@ namespace ArenaRL
         [Tooltip("Layer for head and body, hidden from this fighter's own first-person camera. -1 = Default.")]
         public int firstPersonHideLayer = -1;
         [Tooltip("Flicker while dodging (invulnerable). AutoShot turns it off so the roll pose can be checked.")]
-        public bool dodgeFlicker = true;
+        public bool dodgeFlicker = false;
 
         /// Tip of the drawn sword (for the wind-up glint in ArenaEffects). Null in batch mode.
         public Transform SwordTip { get; private set; }
@@ -142,7 +142,7 @@ namespace ArenaRL
             if (hitPending)
             {
                 hitPending = false;
-                if (hitPendingBlocked) { shieldFlashUntil = t + 0.12f; recoil = Mathf.Max(recoil, 0.35f); }
+                if (hitPendingBlocked) { absorbTime = 0f; shieldFlashUntil = t + 0.12f; recoil = Mathf.Max(recoil, 0.35f); }
                 else { flashUntil = t + 0.12f; recoil = 1f; }
                 Vector3 away = f.Opponent != null ? transform.InverseTransformDirection(transform.position - f.Opponent.transform.position) : Vector3.back;
                 away.y = 0f; recoilDir = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.back;

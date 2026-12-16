@@ -122,6 +122,7 @@ InitTestScene*.unity*
 # The FBX and textures in use are in Assets/ArenaRL/Art/Ronin/.
 ArtSource/Ronin2/Ronin2.blend
 ArtSource/Ronin2/Ronin2_r[1-5].blend
+ArtSource/Ronin2/Ronin2_r7.blend
 ArtSource/Ronin2/export_r*/
 ArtSource/Ronin2/textures_r*/
 ArtSource/Ronin2/review/*

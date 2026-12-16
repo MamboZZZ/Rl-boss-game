@@ -36,6 +36,6 @@ namespace ArenaRL
         }
 
         /// The RL bosses need a trained ONNX model (phase 3 of docs/game-plan.md).
-        public static bool Available(BrainType t) => t != BrainType.RLSelfPlay && t != BrainType.RL50;
+        public static bool Available(BrainType t) => t != BrainType.RLSelfPlay && t != BrainType.RL50 || RlBrain.Trained(t) != null;
     }
 }

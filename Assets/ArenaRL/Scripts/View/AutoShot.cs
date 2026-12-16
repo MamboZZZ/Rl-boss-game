@@ -9,7 +9,7 @@ namespace ArenaRL
     /// Takes: menu, AI vs AI overview, side shots of wind-up onset / wind-up / active / block / dodge / heavy / strafe /
     /// backwards, a guard break and a blocked hit, a hit-stun (D-039), a follow camera at the wall, first-person, Player vs AI, then quits.
     /// Logs are off in every set it starts; the scripted brains below exist only in this tool.
-    public class AutoShot : MonoBehaviour
+    public partial class AutoShot : MonoBehaviour
     {
         string folder;
 
@@ -33,6 +33,7 @@ namespace ArenaRL
             Directory.CreateDirectory(folder);
             var match = FindAnyObjectByType<MatchManager>();
             var rig = FindAnyObjectByType<CameraRig>();
+            if (motion) { yield return RecordMotion(match, rig); yield break; }
             var views = new[] { match.fighterA.GetComponent<FighterView>(), match.fighterB.GetComponent<FighterView>() };
             yield return new WaitForSecondsRealtime(1f);
             yield return Shot("0_menu");
@@ -82,7 +83,6 @@ namespace ArenaRL
                     yield return null; yield return null;
                     done[i] = true;
                     yield return Shot($"2_{want[i]}_{Side(k)}");
-                    if (dodge) foreach (var v in views) if (v != null) v.dodgeFlicker = true;
                     break;
                 }
                 yield return null;
@@ -177,7 +177,6 @@ namespace ArenaRL
                     yield return null;
                 yield return Shot(shot);
             }
-            foreach (var v in views) if (v != null) v.dodgeFlicker = true;
 
             // Follow camera at the wall (review item 4): blue walks backwards into the wall, then the AI follow camera looks
             // past blue at red. Every other point of the arena lies inward, so the unclamped camera would be behind the wall.

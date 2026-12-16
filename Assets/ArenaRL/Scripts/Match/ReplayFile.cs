@@ -114,6 +114,15 @@ namespace ArenaRL
             return new Header { brainA = FromLabel(row["brain_a"]), brainB = FromLabel(row["brain_b"]) };
         }
 
+        [Serializable] class RunVersion { public string rules_version; }
+
+        /// The version a run was played with, from its run.json (missing in the oldest runs).
+        public static string RulesVersion(string folder)
+        {
+            string path = Path.Combine(folder, "run.json");
+            return File.Exists(path) ? JsonUtility.FromJson<RunVersion>(File.ReadAllText(path)).rules_version : "an older version";
+        }
+
         static string FromLabel(string label)
         {
             if (label.StartsWith("Player")) return BrainType.Player.ToString();

@@ -89,6 +89,10 @@ namespace ArenaRL
         Transform kModel, kBodyBone, kHips, kFootL, kFootR, kSpine3, kHead;
         // Hit-stun cue (D-039): a second skinned renderer on the same bones with the outline/rim material; on only in hit-stun.
         SkinnedMeshRenderer kOutlineR;
+        [Tooltip("Foot occlusion on the level ground. Set by RoninImport.")]
+        public Material contactMaterial;
+        Vector3 lastRenderPosition;
+        bool trackedMotion;
         Material kOutlineMat;
         SkinnedMeshRenderer kSkin;
         Renderer kSwordR;
@@ -100,7 +104,11 @@ namespace ArenaRL
         PlayableGraph graph;
         AnimationMixerPlayable baseMix, stepMix, comboMix;
         AnimationLayerMixerPlayable layers;
-        AnimationClipPlayable pIdle, pRun, pWalk, pDeath, pJump, pHold, pHeavy, pBlock, pStagger;
+        AnimationClipPlayable pIdle, pRun, pWalk, pDeath, pJump, pHold, pHeavy, pBlock, pStagger, pAbsorb, pFlinch;
+        float evadePhase, guardTime, absorbTime = 1f, travel, strideBlend, sprintBlend, stopTime = 1f, stopPower;
+        bool wasDodge;
+        Vector3 travelDirection, brakeDirection;
+        readonly Plant left = new Plant(), right = new Plant();
         readonly AnimationClipPlayable[] pStep = new AnimationClipPlayable[4], pCombo = new AnimationClipPlayable[4];
         float deadTime, holdW, attackW, heavyW, stepW, blockW, staggerW, gaitPhase, legYaw, stepTime;
         int comboShown;
@@ -188,7 +196,7 @@ namespace ArenaRL
             pDeath = Clip(clips, "Death", baseMix, 3);
             pJump = Clip(clips, "Jump", baseMix, 4);
             pWalk = Clip(clips, "Walking", baseMix, 5);
-            layers = AnimationLayerMixerPlayable.Create(graph, 6);
+            layers = AnimationLayerMixerPlayable.Create(graph, 8);
             graph.Connect(baseMix, 0, layers, 0);
             layers.SetInputWeight(0, 1f);
             var upperMask = UpperBodyMask(go.transform, upperBodyKey); // legs keep walking or standing; no jump (D-021)
@@ -204,7 +212,14 @@ namespace ArenaRL
                 ToLayer(p, port);
                 return p;
             }
-            pHold = Layer("Katana_Hold", 1);
+            carry = AnimationMixerPlayable.Create(graph, 5);
+            pHold = Clip(clips, "Katana_Hold", carry, 0);
+            pStride = Clip(clips, "Stride", carry, 1);
+            pFootwork = Clip(clips, "Footwork", carry, 2);
+            pPlant = Clip(clips, "Plant", carry, 3);
+            pSlip = Clip(clips, "Slip", carry, 4);
+            carry.SetInputWeight(0, 1f);
+            ToLayer(carry, 1);
             comboMix = AnimationMixerPlayable.Create(graph, 4);         // one input per combo step; only the current one is on
             for (int i = 0; i < 4; i++)
             {
@@ -215,7 +230,9 @@ namespace ArenaRL
             comboMix.SetInputWeight(0, 1f);
             ToLayer(comboMix, 2);
             pHeavy = Layer("Katana_Heavy", 3);
-            pBlock = Layer("Katana_Block", 4);
+            pBlock = Layer("Brace", 4);
+            pAbsorb = Layer("Absorb", 6);
+            pFlinch = Layer("Flinch", 7);
             pStagger = Layer("Katana_Stagger", 5);
             var output = AnimationPlayableOutput.Create(graph, "Out", anim);
             output.SetSourcePlayable(layers);
@@ -260,8 +277,11 @@ namespace ArenaRL
                     if (b != null) springs.AddChain(b, 2.0f, 0.45f, 0.3f, 25f, 0.30f * kModel.lossyScale.y);
                 }
             }
+            BindPoseControls();
+            BindDrapes(Bone);
             all = root.GetComponentsInChildren<Renderer>(true);
             MeasureClips(go, clips);                                    // after the sword tip was found from the rest pose
+            BindCarry(go, clips);
             var idleClip = Find(clips, "Idle_swordRight");
             if (upperFollowsRefPelvis && idleClip != null && kBodyBone != null)
             {
@@ -433,26 +453,45 @@ namespace ArenaRL
             bool dead = f.IsDead, dodge = s == CombatState.Dodging, attack = s == CombatState.Windup || s == CombatState.Active || s == CombatState.Recovery;
             bool heavy = f.AttackIsHeavy && attack;
             bool stagger = s == CombatState.Staggered && !dead;
-            // Hit-stun (D-039), 0.4 s: head and chest snap back at once, hold, and come back in the last quarter; the sword
-            // drops off guard. Unlike the guard-break stagger (sword knocked up, 1.2 s) it has no clip of its own yet.
             bool stun = s == CombatState.Hitstun && !dead;
-            float sa = !stun ? 0f : p < 0.1f ? p / 0.1f : p < 0.75f ? 1f : 1f - (p - 0.75f) / 0.25f;
             float k = 1f - Mathf.Exp(-14f * dt);
 
             // ---- locomotion: walk below about 1.6 m/s, run above about 3 m/s (thresholds proposed); playback speed follows
             // the measured stride, and the legs turn toward the direction of travel (backwards = the cycle in reverse) ----
             deadTime = dead ? deadTime + dt : 0f;
-            stepW = Mathf.MoveTowards(stepW, dodge ? 1f : 0f, dt * (dodge ? 25f : 10f));
+            stepW = Mathf.MoveTowards(stepW, dodge ? 1f : 0f, dt * (dodge ? 25f : 6f));
             float rollW = stepW;                                        // the quickstep takes the base layer like the old roll did
             float loco = dead || won || dodge ? 0f : Mathf.Clamp01(speed / 0.8f);
             float runMix = Mathf.Clamp01((speed - 1.6f) / 1.4f);
             bool moving = speed > 0.15f && loco > 0f;
+            // Retain the last stride through braking, with more compression after a sprint or quickstep.
+            if ((wasDodge && !dodge) || (!moving && travel > .15f && !dodge))
+            {
+                stopTime = 0f;
+                stopPower = wasDodge ? 1f : Mathf.Lerp(.28f, .85f, Mathf.InverseLerp(1.8f, 4f, travel));
+                brakeDirection = travelDirection;
+            }
+            if (moving || dodge) travelDirection = lv.normalized;
+            travel = moving ? speed : 0f;
+            wasDodge = dodge;
+            stopTime += dt;
+            float duration = .19f + .27f * stopPower;
+            float settle = stopPower * Pulse(stopTime / duration, .29f);
+            if (moving || dodge || dead || won || stagger || stun) { settle = 0; stopTime = 1f; }
+            strideBlend = Mathf.MoveTowards(strideBlend, loco, dt * (moving ? 12f : 7f));
+            sprintBlend = Mathf.MoveTowards(sprintBlend, moving ? runMix : sprintBlend, dt * 10f);
+            runMix = sprintBlend;
+            loco = won || dead ? 0f : strideBlend;
             float ang = moving ? Mathf.Atan2(lv.x, lv.z) * Mathf.Rad2Deg : 0f;
             bool backward = moving && Mathf.Abs(ang) > 100f;
             float legTarget = moving ? Mathf.Clamp(backward ? Mathf.DeltaAngle(0f, ang - 180f) : ang, -80f, 80f) * loco : 0f;
             legYaw = Mathf.LerpAngle(legYaw, legTarget, k);
             float cycle = Mathf.Max(0.1f, Mathf.Lerp(walkCycleMeters, runCycleMeters, runMix));
-            gaitPhase = Mathf.Repeat(gaitPhase + (backward ? -1f : 1f) * speed * dt / cycle, 1f);
+            float distance = Vector3.Distance(interp.position, lastRenderPosition);
+            if (!trackedMotion || distance > .5f) distance = speed * dt;
+            lastRenderPosition = interp.position;
+            trackedMotion = moving;
+            if (moving) gaitPhase = Mathf.Repeat(gaitPhase + (backward ? -1f : 1f) * distance / cycle, 1f);
 
             float run = loco * runMix * (1f - rollW), walk = loco * (1f - runMix) * (1f - rollW);
             float jump = won ? 1f : 0f, death = dead ? 1f : 0f;
@@ -466,6 +505,7 @@ namespace ArenaRL
             pWalk.SetTime(gaitPhase * Len(pWalk));
             // Quickstep (D-026): the four direction clips are blended by the dash direction in the fighter's own frame
             // (8 directions and everything between). The model keeps facing the opponent; there is no roll.
+            evadePhase = dodge ? Mathf.Clamp01(p) : 0f;
             if (dodge && speed > 0.1f) stepDir = new Vector2(lv.x, lv.z) / speed;
             float sum = Mathf.Max(1e-4f, Mathf.Abs(stepDir.x) + Mathf.Abs(stepDir.y));
             stepMix.SetInputWeight(0, Mathf.Max(0f, stepDir.y) / sum);
@@ -481,9 +521,9 @@ namespace ArenaRL
             // quickstep, so the sword stays ready); combo, heavy, block and stagger on top. Weights ease in over about
             // 0.06 s instead of popping. ----
             bool block = s == CombatState.Blocking && !dead;
-            holdW = Mathf.MoveTowards(holdW, dead || won ? 0f : stun && p < 0.75f ? 0.1f : 1f, dt * (stun ? 25f : 8f));
+            holdW = Mathf.MoveTowards(holdW, dead || won ? 0f : 1f, dt * (stun ? 25f : 8f));
             layers.SetInputWeight(1, holdW);
-            pHold.SetTime(Mathf.Repeat(t, Len(pHold)));
+            CarryTime(dt, t, walk, run, rollW, moving, dead || won || stun || stagger);
             // Combo (D-026): the clip of the current step. Each clip starts and ends in the hold pose, so switching steps
             // between attacks does not pop.
             bool light = attack && !f.AttackIsHeavy && !dead;
@@ -498,9 +538,16 @@ namespace ArenaRL
             if (heavy) pHeavy.SetTime(AttackTime(s, p, Mathf.Sin(p * Mathf.PI * 0.5f), heavyWindEnd, heavyActiveEnd, heavyEnd));
             heavyW = Mathf.MoveTowards(heavyW, heavy && !dead ? 1f : 0f, dt * (heavy && !dead ? 16f : stun ? 30f : attackFadeOut));
             layers.SetInputWeight(3, heavyW);
-            blockW = Mathf.MoveTowards(blockW, block ? 1f : 0f, dt * 14f);
-            pBlock.SetTime(0f);
-            layers.SetInputWeight(4, blockW);
+            guardTime = block ? guardTime + dt : 0f;
+            blockW = Mathf.MoveTowards(blockW, block ? 1f : 0f, dt * (block ? 11f : 7.5f));
+            if (block) pBlock.SetTime(Mathf.Min(guardTime, Len(pBlock)));
+            layers.SetInputWeight(4, Mathf.SmoothStep(0, 1, blockW));
+            absorbTime += dt;
+            float absorb = block ? Pulse(absorbTime / .33f, .22f) : 0f;
+            pAbsorb.SetTime(Mathf.Min(absorbTime, Len(pAbsorb)));
+            layers.SetInputWeight(6, block ? Mathf.Clamp01((.34f - absorbTime) * 18f) : 0f);
+            pFlinch.SetTime(stun ? p * Len(pFlinch) : 0f);
+            layers.SetInputWeight(7, stun ? Mathf.Clamp01((1f - p) * 8f) : 0f);
             // Guard broken (D-026): the sword is knocked up and out, then comes back over the stagger time.
             staggerW = Mathf.MoveTowards(staggerW, stagger ? 1f : 0f, dt * (stagger ? 30f : 8f));
             if (stagger) pStagger.SetTime(p * Len(pStagger));
@@ -523,27 +570,72 @@ namespace ArenaRL
                 if (kHips != null) kHips.rotation = Quaternion.Inverse(q) * kHips.rotation;
             }
 
-            // Hit-stun: chest and head thrown back about the fighter's right axis (applied after the clips, so it never adds up).
-            if (sa > 0f)
+            // Move the pelvis under the chest, then solve knees to the pre-offset ankle targets.
+            // No changes to the Fighter transform or root motion.
+            root.localPosition = Vector3.down;
+            root.localRotation = Quaternion.identity;
+            if (!dead && !won && kBodyBone != null && kFootL != null && kFootR != null)
             {
-                Vector3 ax = interp.right;
-                if (kSpine3 != null) kSpine3.rotation = Quaternion.AngleAxis(-24f * sa, ax) * kSpine3.rotation;
-                if (kHead != null) kHead.rotation = Quaternion.AngleAxis(-28f * sa, ax) * kHead.rotation;
+                float impact = stun ? Pulse(p, .19f) : 0f;
+                float broken = stagger ? Pulse(p, .21f) : 0f;
+                float drive = attack ? (s == CombatState.Active ? Mathf.SmoothStep(-.3f, 1f, p)
+                    : s == CombatState.Windup ? -.3f * Mathf.SmoothStep(0, 1, p) : 1f - Mathf.SmoothStep(0, 1, p)) : 0;
+                float push = drive * (heavy ? .181f : .081f);
+                float sink = .033f * blockW + .052f * absorb + .07f * impact + .13f * broken
+                    + .091f * settle + Mathf.Abs(push) * .48f + .021f * strideBlend;
+                var shift = brakeDirection * (.071f * settle) + Vector3.forward * (push - .058f * absorb
+                    - .077f * impact - .121f * broken) + recoilDir * (.039f * recoil);
+                shift += WeightShift(t,loco,runMix,rollW,settle,drive,heavy);
+                // A short check step stays upright. After a sprint or dodge, the hips
+                // brake before the shoulder line catches up and then rolls back.
+                float weight = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.33f,.91f,stopPower));
+                float brace = weight * Pulse(stopTime/.53f,.305f);
+                float returnArc = weight * Pulse((stopTime-.33f)/.285f,.47f);
+                float dive = dodge ? Mathf.SmoothStep(0,1,p*2.65f) : 1-Mathf.SmoothStep(0,1,stopTime/.235f);
+                dive *= dodge || stopPower>.98f ? 1 : 0;
+                var direction = dodge ? travelDirection : brakeDirection;
+                shift += direction * (.062f*dive + .066f*brace - .021f*returnArc);
+                shift.y += .043f * (dodge ? Mathf.Sin(Mathf.PI*p) : 0) - .022f*brace;
+                float floor = interp.position.y - 1f;
+                // Use the measured gait period, with short, explicit support and swing arcs.
+                var heading = interp.rotation * Quaternion.Euler(0, legYaw, 0);
+                float phase = Mathf.Repeat(gaitPhase, .5f);
+                float bob = -Mathf.Cos((phase - .196f) * Mathf.PI * 4f);
+                float desired = floor + Mathf.Lerp(.942f, .897f, runMix) + bob * Mathf.Lerp(.012f, .024f, runMix);
+                float ground = Mathf.Lerp(kBodyBone.position.y, desired, loco * (1 - rollW));
+                if (!moving)
+                {
+                    float low = Mathf.Min(left.Lowest(kFootL), right.Lowest(kFootR)) - floor;
+                    float air = dodge ? .007f + .018f * Mathf.Sin(p * Mathf.PI) : .006f;
+                    ground -= Mathf.Clamp(low - air, -.038f, .15f);
+                }
+                kBodyBone.position += Vector3.up * (ground - kBodyBone.position.y);
+                left.Target(this, kFootL, floor, moving, dodge, gaitPhase, cycle, heading);
+                right.Target(this, kFootR, floor, moving, dodge, Mathf.Repeat(gaitPhase + .5f, 1f), cycle, heading);
+                kBodyBone.position += interp.TransformDirection(shift) - Vector3.up * sink;
+                float drop = Mathf.Max(left.NeedDrop(kFootL), right.NeedDrop(kFootR));
+                kBodyBone.position -= Vector3.up * drop;
+                if (kHips != null)
+                {
+                    var axis = interp.right * direction.z - interp.forward * direction.x;
+                    float bend = 6f * settle + 29f * brace + 17f * dive - 4.2f * returnArc;
+                    // Rearward evasions use a shorter back arch. Keep the gaze on the arena.
+                    if (direction.z < -.1f) bend *= .49f;
+                    kHips.rotation = Quaternion.AngleAxis(bend, axis)
+                        * Quaternion.AngleAxis(19f * push - 4f * broken + 9.5f * runMix * loco, interp.right)
+                            * Quaternion.AngleAxis(-5.5f * pivot, interp.up) * kHips.rotation;
+                }
+                left.Solve(kFootL, interp.forward);
+                right.Solve(kFootR, interp.forward);
+                if (neck && !stagger && !stun)
+                    neck.rotation = Quaternion.AngleAxis(-10f*dive-14f*brace-4f*runMix*loco, interp.right) * neck.rotation;
+                Gaze(stagger || stun ? 0 : attack ? .34f : dodge ? .72f : .54f, dt);
+                KeepGrip();
+                Fabric(dt, lv, drive, broken, recoil);
             }
-
-            // Heavy: a lean back in the wind-up and a lunge in the swing (the overhead cut itself is in the clip).
-            float hp = !heavy ? 0f : s == CombatState.Windup ? Mathf.SmoothStep(0f, 1f, p / 0.5f) : s == CombatState.Active ? 1f : 1f - p;
-            float lunge = !heavy ? 0f : s == CombatState.Windup ? -0.08f * hp : s == CombatState.Active ? 0.3f * p : 0.3f * (1f - p);
-            float crouch = !heavy ? 0f : s == CombatState.Active ? 0.1f : s == CombatState.Recovery ? 0.1f * (1f - p) : 0.04f * hp;
-            // Stagger: thrown back at once, then slowly upright again (the clip does the arms and spine).
-            float sb = !stagger ? 0f : p < 0.12f ? p / 0.12f : Mathf.Lerp(1f, 0.2f, (p - 0.12f) / 0.88f);
-            crouch += 0.06f * sb + 0.05f * sa; lunge -= 0.12f * sb + 0.15f * sa;
-
-            // Hit recoil: lean the whole model away from the attacker.
-            Quaternion lean = Quaternion.Euler(-12f * sb - 8f * sa, 0f, 0f);
-            if (recoil > 0f && !dead) lean *= Quaternion.FromToRotation(Vector3.up, (Vector3.up + recoilDir * 0.35f * recoil).normalized);
-            root.localRotation = Quaternion.Slerp(root.localRotation, lean, k);
-            root.localPosition = new Vector3(0f, -1f - crouch, lunge) + recoilDir * 0.12f * recoil;
+            else left.locked = right.locked = false;
+            left.Stamp(kFootL, interp.position.y - 1);
+            right.Stamp(kFootR, interp.position.y - 1);
 
             // Colours: armour in team colour; glow builds in wind-up; darker in recovery. In active only the sword and the
             // slash glow, so the attacker keeps its team colour (review item 6). The hit flash whitens the victim's armour
@@ -562,8 +654,8 @@ namespace ArenaRL
             if (kOutlineMat != null && cue > 0f)
             {
                 kOutlineMat.SetColor(IdOutlineColor, Color.white);
-                kOutlineMat.SetFloat(IdOutlineWidth, 4.5f * cue);
-                kOutlineMat.SetFloat(IdRimStrength, 0.9f * cue);
+                kOutlineMat.SetFloat(IdOutlineWidth, 2.3f * cue);
+                kOutlineMat.SetFloat(IdRimStrength, 0.54f * cue);
             }
             for (int i = 0; i < kMats.Length; i++)
             {
@@ -612,6 +704,7 @@ namespace ArenaRL
         void OnDestroy()
         {
             UnhookOpponent();
+            if (contactMesh != null) Destroy(contactMesh);
             if (graph.IsValid()) graph.Destroy();
         }
     }

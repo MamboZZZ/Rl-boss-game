@@ -1,6 +1,6 @@
 namespace ArenaRL
 {
-    /// Basic baseline (D-014), frozen by D-036: a finite-state machine Chase → Attack → Retreat, with Block and Evade.
+    /// Basic baseline (D-014; two fixes in D-040): a finite-state machine Chase → Attack → Retreat, with Block and Evade.
     /// - Light-attack threat: Block. Heavy-attack threat (a block cannot stop it, D-020): Evade (dodge back), or Block
     ///   if the dodge is on cooldown, which gets it guard-broken (D-026 addendum).
     /// - Attack: heavy against a blocking opponent (guard break), light otherwise (D-020).
@@ -15,13 +15,16 @@ namespace ArenaRL
         public S state;
         int retreatLeft;
 
-        /// Decisions spent backing off after an attack. (proposed)
+        /// Decisions spent backing off after an attack. (proposed; 0 to 10 all beat Random 400 of 400, D-040)
         public int retreatDecisions = 4;
 
         public FsmBrain(ArenaConfig cfg) { this.cfg = cfg; }
         public string Name => "FSM";
         public bool DecidesEveryStep => false;
         public void OnMatchStart(int seed) { state = S.Chase; retreatLeft = 0; }
+
+        static bool SelfAttacking(in FighterObservation o) =>
+            o.selfState == CombatState.Windup || o.selfState == CombatState.Active || o.selfState == CombatState.Recovery;
 
         public FighterAction Decide(in FighterObservation o)
         {
@@ -38,11 +41,14 @@ namespace ArenaRL
                     break;
                 case S.Evade:
                     if (o.selfState != CombatState.Dodging && !o.DodgeReady) { state = S.Retreat; retreatLeft = retreatDecisions; }
+                    else if (!BotUtil.ThreatenedHeavy(o, cfg)) state = S.Chase;   // D-040: the threat is over and it never dodged
                     break;
                 case S.Chase:
                     if (BotUtil.InRange(o, cfg) && BotUtil.Facing(o, cfg) && o.AttackReady) state = S.Attack;
                     break;
                 case S.Attack:
+                    // D-040: hit out of its attack, with the opponent now out of reach: chase again instead of swinging at air.
+                    if (!SelfAttacking(o) && !(BotUtil.InRange(o, cfg, 1f) && BotUtil.Facing(o, cfg))) { state = S.Chase; break; }
                     if (BotUtil.InRange(o, cfg) && (BotUtil.OppStaggered(o) ||
                         (BotUtil.ComboOpen(o) && o.oppState != CombatState.Blocking))) break;   // keep the combo going
                     if (o.selfState == CombatState.Recovery || (!o.AttackReady && o.selfState == CombatState.Idle))

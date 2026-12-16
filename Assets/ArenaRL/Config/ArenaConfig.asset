@@ -23,7 +23,8 @@ MonoBehaviour:
   attackDamage: 10
   attackRange: 2
   attackConeDegrees: 90
-  attackWindup: 0.3
+  attackWindup: 0.28
+  attackWindupSpread: 0.04
   attackActive: 0.1
   attackRecovery: 0.3
   attackCooldown: 0.6

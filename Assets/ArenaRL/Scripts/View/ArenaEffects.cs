@@ -102,20 +102,20 @@ namespace ArenaRL
             match.fighterB.GuardBroken += () => OnGuardBreak(match.fighterB);
         }
 
-        /// Guard break (D-026): a big pale-blue burst at the broken guard, a hard shake and a low clang. The heavy hit's own
-        /// effect follows in the same step.
+        // The hit and break callbacks share a frame. Use one warm impact with
+        // cool fragments for a break, keeping silhouettes visible throughout.
         void OnGuardBreak(Fighter victim)
         {
             if (MatchManager.Seeking) return;           // a replay jump re-runs steps without drawing them (D-038)
             Vector3 dir = victim.Opponent != null ? victim.Opponent.transform.position - victim.transform.position : victim.transform.forward;
             dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : victim.transform.forward;
             Vector3 at = victim.transform.position + dir * 0.45f + Vector3.up * 0.75f;
-            Color pale = new Color(0.7f, 0.9f, 1f);
-            Burst(sparks, at, dir, 60, pale);
-            Burst(flash, at, dir, 1, new Color(0.8f, 0.95f, 1f, 1f));
-            Pop(stars, at, 1.5f, pale);
-            Pop(rings, at, 2.4f, pale);
-            if (shards != null) Burst(shards, at, dir, 14, new Color(0.8f, 0.93f, 1f));
+            Color pale = new Color(1f, .72f, .32f);
+            Burst(sparks, at, dir, 16, pale);
+            Burst(flash, at, dir, 1, new Color(0.8f, 0.95f, 1f, .53f));
+            Pop(stars, at, .78f, pale);
+            Pop(rings, at, .9f, pale);
+            if (shards != null) Burst(shards, at, dir, 9, new Color(0.8f, 0.93f, 1f));
             if (rig != null) rig.AddShake(0.3f, -dir);
             Play(blockClips, 1f, 0.7f);
         }
@@ -126,13 +126,12 @@ namespace ArenaRL
             Vector3 dir = attacker.transform.position - target.transform.position; dir.y = 0f;
             dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : target.transform.forward;
             Vector3 at = target.transform.position + dir * 0.45f + Vector3.up * 0.55f;
-            Color c = blocked ? new Color(0.55f, 0.8f, 1f) : new Color(1f, 0.65f, 0.2f);
+            Color c = blocked ? new Color(.88f, .83f, .65f) : new Color(1f, 0.65f, 0.2f);
             bool heavy = attacker.AttackIsHeavy;
-            Burst(sparks, at, dir, blocked ? 12 : heavy ? 44 : 26, c);
-            Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.7f) : new Color(1f, 0.9f, 0.6f, 0.9f));
-            if (hitBursts != null && !blocked) Pop(hitBursts, at, heavy ? 2.3f : 1.6f, new Color(1f, 0.88f, 0.6f));
-            else Pop(stars, at, blocked ? 0.8f : heavy ? 1.7f : 1.15f, blocked ? c : new Color(1f, 0.85f, 0.5f));
-            if (heavy || blocked) Pop(rings, at, blocked ? 0.9f : 1.9f, c);
+            Burst(sparks, at, dir, blocked ? 6 : heavy ? 21 : 14, c);
+            Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.34f) : new Color(1f, 0.9f, 0.6f, 0.9f));
+            if (hitBursts != null && !blocked) Pop(hitBursts, at, heavy ? 1.10f : .89f, new Color(1f, 0.88f, 0.6f));
+            else Pop(stars, at, blocked ? 0.46f : heavy ? 1.15f : 0.84f, blocked ? c : new Color(1f, 0.85f, 0.5f));
             if (heavy && !blocked) Burst(puffs, target.transform.position + Vector3.down * 0.9f, Vector3.up, 4, DustColor);
             if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f, -dir);     // along the blow
             if (blocked) Play(blockClips, 0.7f);

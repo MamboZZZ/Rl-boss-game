@@ -14,6 +14,8 @@ namespace ArenaRL.BT
         public FighterAction action;   // written by the action leaf that succeeds
         public Random rng;
         public bool randomized;        // false = plain BT (always the highest weight), true = BT-WR
+        public int tick;               // decision counter, so a choice can tell that its branch stayed active (D-040)
+        public bool newSituation;      // I was just hit, or a new attack came into view: held choices are drawn again
     }
 
     public abstract class Node
@@ -60,21 +62,28 @@ namespace ArenaRL.BT
 
     /// Picks one child at random by weight (BT-WR) or always the heaviest child (plain BT).
     /// Anti-repeat rule: a child picked maxRepeat times in a row is excluded from the next draw.
+    /// hold (D-040): while the branch stays active a pick is kept for this many decisions, so one situation gets one draw.
     public class WeightedChoice : Node
     {
         public readonly List<(Node node, float weight)> options = new List<(Node, float)>();
         public int maxRepeat = 2;
-        int last = -1, repeats;
+        public int hold = 1;
+        int last = -1, repeats, heldFor, lastTick = -2;
 
         public WeightedChoice(string name, int maxRepeat, params (Node, float)[] opts)
         {
             this.name = name; this.maxRepeat = maxRepeat; options.AddRange(opts);
         }
 
-        public void ResetMemory() { last = -1; repeats = 0; }
+        public void ResetMemory() { last = -1; repeats = 0; heldFor = 0; lastTick = -2; }
 
         public override Status Tick(Context c)
         {
+            bool stayed = c.tick == lastTick + 1;
+            lastTick = c.tick;
+            if (c.randomized && stayed && !c.newSituation && last >= 0 && heldFor < hold) { heldFor++; return options[last].node.Tick(c); }
+            heldFor = 1;
+
             int pick;
             if (!c.randomized)
             {

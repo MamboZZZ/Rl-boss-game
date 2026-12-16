@@ -30,6 +30,8 @@ namespace ArenaRL
         public float DamageDealt { get; private set; }
         public int HitsLanded { get; private set; }
         public int HitsBlocked { get; private set; }
+        /// Attacks whose active phase ended without contact (the miss penalty of RL-[50], D-040).
+        public int AttacksMissed { get; private set; }
         /// Heavy hits that broke the opponent's guard and staggered it (D-026).
         public int GuardBreaks { get; private set; }
         /// Post-match summary only (D-038): attacks started, dodges, and the longest light combo that landed (1..4).
@@ -53,6 +55,7 @@ namespace ArenaRL
         bool requestUsed;          // attack/dodge fire once per decision, not every step the action is held
         Vector3 dodgeDirWorld;
         Vector3 lastPos;
+        System.Random windupRng = new System.Random(0);
         readonly float[] rays = new float[6];
 
         // View only (D-021): the pose before the last physics step, so the picture can be drawn between two steps.
@@ -66,8 +69,11 @@ namespace ArenaRL
 
         void Awake() { cc = GetComponent<CharacterController>(); }
 
-        public void ResetFighter(Vector3 position, float yaw)
+        /// seed: draws the light wind-ups of this match (D-041). Every match and training episode must pass its own; only the
+        /// menu and the screenshot tools leave it out.
+        public void ResetFighter(Vector3 position, float yaw, int seed = 0)
         {
+            windupRng = new System.Random(Scramble(seed));
             cc.enabled = false;                       // teleporting a CharacterController needs it disabled
             transform.SetPositionAndRotation(new Vector3(position.x, 1f, position.z), Quaternion.Euler(0f, yaw, 0f));
             cc.enabled = true;
@@ -82,7 +88,7 @@ namespace ArenaRL
             lastPos = transform.position;
             prevPos = transform.position; prevRot = transform.rotation; actFixedTime = -1f;
             AimYaw = null;
-            DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0; GuardBreaks = 0;
+            DamageDealt = 0f; HitsLanded = 0; HitsBlocked = 0; GuardBreaks = 0; AttacksMissed = 0;
             LightAttacks = HeavyAttacks = Dodges = BestCombo = 0;
             AttackIsHeavy = false;
             ComboStep = 0; chainStepsLeft = 0; bufferedAttack = false;
@@ -131,7 +137,7 @@ namespace ArenaRL
                     // Combo (D-026): a light attack inside the chain window is the next step; anything else starts at N1.
                     ComboStep = !AttackIsHeavy && chainStepsLeft > 0 ? ComboStep + 1 : 0;
                     chainStepsLeft = 0; bufferedAttack = false;
-                    EnterTimed(CombatState.Windup, config.Steps(AttackIsHeavy ? config.heavyWindup : config.LightWindup(ComboStep)));
+                    EnterTimed(CombatState.Windup, WindupSteps());
                     attackCdSteps = config.Steps(AttackIsHeavy ? config.heavyCooldown : config.attackCooldown);
                     if (AttackIsHeavy) HeavyAttacks++; else LightAttacks++;
                     requestUsed = true;
@@ -384,6 +390,7 @@ namespace ArenaRL
             {
                 case CombatState.Windup: EnterTimed(CombatState.Active, config.Steps(AttackIsHeavy ? config.heavyActive : config.LightActive(ComboStep))); break;
                 case CombatState.Active:
+                    if (!hitApplied) AttacksMissed++;
                     // D-039 addendum: a missed light attack (no hit and no block, hitApplied still false) recovers longer.
                     float rec = AttackIsHeavy ? config.heavyRecovery : config.LightRecovery(ComboStep) + (hitApplied ? 0f : config.missRecoveryExtra);
                     EnterTimed(CombatState.Recovery, config.Steps(rec)); break;
@@ -393,6 +400,26 @@ namespace ArenaRL
                         chainStepsLeft = config.Steps(config.comboWindow);
                     else if (State == CombatState.Recovery) { chainStepsLeft = 0; bufferedAttack = false; }
                     State = CombatState.Idle; stateStepsLeft = stateStepsTotal = 0; AttackIsHeavy = false; break;
+            }
+        }
+
+        /// D-041: each N1 draws its length, for humans and AI alike. N2-N4 and the heavy attack have one fixed length.
+        int WindupSteps()
+        {
+            if (AttackIsHeavy) return config.Steps(config.heavyWindup);
+            int n = config.Steps(config.LightWindup(ComboStep)), spread = config.WindupSpreadSteps;
+            return ComboStep == 0 ? n + windupRng.Next(-spread, spread + 1) : n;
+        }
+
+        /// The brain gets the same match seed, and System.Random gives related numbers for related seeds. Mixing the bits first
+        /// (the MurmurHash3 finalizer) keeps the wind-ups independent of the brain's own draws.
+        static int Scramble(int seed)
+        {
+            unchecked
+            {
+                uint h = (uint)(seed ^ 0x2f6e2b1);
+                h ^= h >> 16; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; h ^= h >> 16;
+                return (int)h;
             }
         }
 

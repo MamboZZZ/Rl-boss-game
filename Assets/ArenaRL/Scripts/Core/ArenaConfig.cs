@@ -7,8 +7,9 @@ namespace ArenaRL
     [CreateAssetMenu(menuName = "ArenaRL/Arena Config", fileName = "ArenaConfig")]
     public class ArenaConfig : ScriptableObject
     {
-        /// Version of the game rules, written to every run's run.json and MatchLogs/index.csv. Change it with every rule decision.
-        public const string RulesVersion = "v40";
+        /// Version of the game rules and the scripted bots, written to every run's run.json and MatchLogs/index.csv. Change it
+        /// with every decision that changes either one: a replay re-runs both. v42 = v41 with a light wind-up that varies (D-041).
+        public const string RulesVersion = "v42";
 
         [Header("Decisions")]
         [Tooltip("Physics steps between decisions. 5 steps at 0.02 s = 10 decisions/s ([14], [9]).")]
@@ -34,8 +35,12 @@ namespace ArenaRL
         public float attackRange = 2.0f;
         [Tooltip("Full angle of the hit cone in front of the attacker, degrees.")]
         public float attackConeDegrees = 90f;
-        [Tooltip("0.30 s (D-020, proposed): above human simple reaction time (213-231 ms [115]); an AI (0.24 s delay + up to 0.1 s to its next decision) can block it only sometimes.")]
-        public float attackWindup = 0.3f;
+        [Tooltip("Mean light (N1) wind-up, 0.28 s (D-041, proposed): above human simple reaction time (213-231 ms [115]).")]
+        public float attackWindup = 0.28f;
+        [Tooltip("Every N1 draws its own wind-up: attackWindup +- this, in whole physics steps, all equally likely (0.24-0.32 s). " +
+                 "With one fixed length a guard that decides 10 times a second stopped either every N1 or none (D-041, proposed). " +
+                 "Five lengths = one decision period, so it makes no difference on which step an attack starts.")]
+        public float attackWindupSpread = 0.04f;
         public float attackActive = 0.1f;
         public float attackRecovery = 0.3f;
         public float attackCooldown = 0.6f;
@@ -64,7 +69,7 @@ namespace ArenaRL
 
         [Header("Guard break, D-026 (proposed)")]
         [Tooltip("A heavy hit on a blocking defender (inside the block cone) staggers it: no move, turn, attack, block or dodge. " +
-                 "1.2 s: just longer than the breaker's fastest light follow-up (heavy cooldown 1.2 - heavy wind-up 0.45 + light wind-up 0.3 + active 0.1 = 1.15 s), so a guard break can be punished.")]
+                 "1.2 s: just longer than the breaker's fastest light follow-up (heavy cooldown 1.2 - heavy wind-up 0.45 + longest light wind-up 0.32 + active 0.1 = 1.17 s), so a guard break can be punished.")]
         public float staggerDuration = 1.2f;
 
         [Header("Hit reaction, D-039 (proposed)")]
@@ -73,8 +78,8 @@ namespace ArenaRL
                  "fighters are free at about the same time. No published value.")]
         public float hitstunDuration = 0.4f;
         [Tooltip("D-039 addendum: a light attack (N1-N4) whose active phase ends without contact (no hit, no block: out of range or " +
-                 "dodged) recovers this much longer, so a whiff can be punished on reaction: 0.23 s reaction [115] + 0.30 s N1 wind-up = 0.53 s " +
-                 "< 0.30 + 0.25 s. Heavy unchanged. No published value.")]
+                 "dodged) recovers this much longer, so a whiff can be punished on reaction: 0.23 s reaction [115] + 0.28 s mean N1 wind-up = 0.51 s " +
+                 "< 0.30 + 0.25 s (0.55 s with the longest wind-up). Heavy unchanged. No published value.")]
         public float missRecoveryExtra = 0.25f;
 
         [Header("Reaction delay (D-020)")]
@@ -96,9 +101,11 @@ namespace ArenaRL
         /// 0.23 s at 0.02 s per step = 11.5 steps, rounded up to 12 (0.24 s), so the delay is never shorter than the source value.
         public int ReactionDelaySteps => reactionDelay <= 0f ? 0 : Mathf.CeilToInt(reactionDelay / Time.fixedDeltaTime - 1e-4f);
         public float LongestCooldown => Mathf.Max(attackCooldown, heavyCooldown);
+        public int WindupSpreadSteps => Mathf.RoundToInt(attackWindupSpread / Time.fixedDeltaTime);
 
         /// Light combo steps (D-026): 0 = N1 (the light attack values), 1..3 = N2..N4.
         public const int ComboSteps = 4;
+        /// For N1 this is the mean; the fighter draws the length of each attack (Fighter.WindupSteps).
         public float LightWindup(int step) => step <= 0 ? attackWindup : comboWindup[step - 1];
         public float LightActive(int step) => step <= 0 ? attackActive : comboActive[step - 1];
         public float LightRecovery(int step) => step <= 0 ? attackRecovery : comboRecovery[step - 1];

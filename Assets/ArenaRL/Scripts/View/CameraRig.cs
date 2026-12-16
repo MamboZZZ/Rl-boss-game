@@ -180,6 +180,19 @@ namespace ArenaRL
         void Place(float dt)
         {
             float k = 1f - Mathf.Exp(-10f * dt);
+            if (match.InMenu)
+            {
+                // The same real-time skin and light rig as gameplay. Frame blue next to the setup card.
+                cam.cullingMask = fullMask;
+                cam.fieldOfView = 33f;
+                var focus = match.fighterA.RenderPosition + Vector3.up * .27f;
+                var arm = Quaternion.Euler(0, 54f + 7f * Mathf.Sin(overviewYaw * Mathf.Deg2Rad), 0);
+                var position = focus + arm * new Vector3(0, .16f, 3.12f);
+                var offset = arm * Vector3.right * .73f;
+                cam.transform.position = position;
+                cam.transform.rotation = Quaternion.LookRotation(focus + offset - position);
+                return;
+            }
             if (target < 0)
             {
                 cam.cullingMask = fullMask;
@@ -214,7 +227,9 @@ namespace ArenaRL
 
             cam.cullingMask = fullMask;
             cam.fieldOfView = 60f;
-            Vector3 pivot = fp + Vector3.up * followHeight;
+            // Lower the horizon and frame the feet at neutral zoom. Side/first-person retain the review optics.
+            if (!side) cam.fieldOfView = 46f;
+            Vector3 pivot = fp + Vector3.up * (followHeight - .73f);
             if (side)
             {
                 // Screenshot side view: from the fighter's right (sword side) if that spot is inside the arena, else from
@@ -228,31 +243,40 @@ namespace ArenaRL
                 cam.transform.rotation = Quaternion.LookRotation(fp + Vector3.up * 0.1f - cam.transform.position);
                 return;
             }
+            // Aim is still driven by the mouse. Only the camera is displaced, looking
+            // across the player's aim line at a fixed distance, with no opponent lock.
+            float yaw, pitchDeg;
             if (mouse)
             {
-                // Over the shoulder; the screen centre looks where the fighter will face. In the open forest only the boom
-                // shortens near the edge and the mouse keeps the pitch, as Cinemachine's third-person rig pulls the camera
-                // in front of obstacles ([150]); no lift or tilt, so the aim stays the same.
-                var r = Quaternion.Euler(followPitch * 0.5f + aimPitch, aimYaw, 0f);
-                cam.transform.position = KeepInArena(pivot, pivot + r * new Vector3(shoulderOffset, 0f, -followDistance * zoom), out _, false);
-                cam.transform.rotation = r;
-                return;
+                yaw = aimYaw;
+                pitchDeg = followPitch * .64f + aimPitch;
+            }
+            else
+            {
+                var toOpp = Flat(o.RenderPosition - fp);
+                float baseYaw = toOpp.sqrMagnitude > .09f ? Quaternion.LookRotation(toOpp).eulerAngles.y
+                    : (hasYaw ? yawSmooth : f.RenderRotation.eulerAngles.y);
+                yawSmooth = hasYaw ? Mathf.LerpAngle(yawSmooth, baseYaw, k) : baseYaw;
+                hasYaw = true;
+                yaw = yawSmooth + yawOff;
+                pitchDeg = Mathf.Clamp(followPitch * .72f + pitchOff, -10f, 75f);
             }
 
-            // AI vs AI follow camera: looks past the fighter at the opponent.
-            Vector3 toOpp = o.RenderPosition - fp; toOpp.y = 0f;
-            float baseYaw = toOpp.sqrMagnitude > 0.09f ? Quaternion.LookRotation(toOpp).eulerAngles.y : (hasYaw ? yawSmooth : f.RenderRotation.eulerAngles.y);
-            yawSmooth = hasYaw ? Mathf.LerpAngle(yawSmooth, baseYaw, k) : baseYaw;
-            hasYaw = true;
-
-            float yaw = yawSmooth + yawOff;
-            float pitchDeg = Mathf.Clamp(followPitch + pitchOff, -10f, 75f);
-            Vector3 right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
-            Vector3 camPos = pivot + Quaternion.Euler(pitchDeg, yaw, 0f) * new Vector3(0f, 0f, -followDistance * zoom) + right * shoulderOffset;
-            camPos = KeepInArena(pivot, camPos, out float cut);
-            Vector3 ahead = pivot + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * 2.5f + right * (shoulderOffset * 0.5f);
+            var aim = Quaternion.Euler(pitchDeg, yaw, 0);
+            float distance = followDistance * zoom;
+            var desired = pivot + aim * new Vector3(shoulderOffset * 3.25f * zoom, 0, -distance * .755f);
+            // Lift as the boom crosses the perimeter so that the foreground rope drops
+            // below the feet. The mouse still controls yaw and pitch at the wall.
+            float nearRope = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(6.2f, match.config.arenaRadius, Flat(fp).magnitude));
+            float behindRope = Mathf.InverseLerp(8.4f, 10.6f, Flat(desired).magnitude);
+            float lift = nearRope * behindRope;
+            desired.y += 3.35f * lift;
+            var camPos = KeepInArena(pivot, desired, out float cut, false);
+            // The boom can shorten next to the perimeter. Give it a little extra field
+            // of view there, while retaining the wheel's full manual zoom in open space.
+            cam.fieldOfView += 21f * cut + 3f * lift;
             cam.transform.position = camPos;
-            cam.transform.rotation = KeepFighterInFrame(Quaternion.LookRotation(ahead - camPos), camPos, fp, cut);
+            cam.transform.rotation = Quaternion.LookRotation(pivot + aim * Vector3.forward * 1.86f - camPos);
         }
 
         // ---------- keep the camera inside the clearing (plain geometry; the forest decor has no colliders) ----------
@@ -270,7 +294,7 @@ namespace ArenaRL
         Vector3 KeepInArena(Vector3 pivot, Vector3 want, out float cut, bool lift = true)
         {
             cut = 0f;
-            float R = ArenaLimit();
+            float R = Mathf.Min(ArenaLimit(), 10.85f);
             if (Flat(want).sqrMagnitude <= R * R) return want;
             Vector3 d = want - pivot;
             float a = d.x * d.x + d.z * d.z;

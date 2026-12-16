@@ -66,13 +66,13 @@ namespace ArenaRL.EditorTools
             if (p == null) { p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path); }
 
             var bloom = Get<Bloom>(p);
-            bloom.threshold.Override(1.0f); bloom.intensity.Override(0.9f); bloom.scatter.Override(0.65f);
+            bloom.threshold.Override(1.0f); bloom.intensity.Override(.53f); bloom.scatter.Override(0.65f);
             var tone = Get<Tonemapping>(p);
             tone.mode.Override(TonemappingMode.ACES);
             var color = Get<ColorAdjustments>(p);
-            color.postExposure.Override(0.0f); color.contrast.Override(12f); color.saturation.Override(8f);
+            color.postExposure.Override(PlayerSettings.colorSpace == ColorSpace.Linear ? .08f : .02f); color.contrast.Override(5f); color.saturation.Override(-3f);
             var vig = Get<Vignette>(p);
-            vig.intensity.Override(0.28f); vig.smoothness.Override(0.45f);
+            vig.intensity.Override(.22f); vig.smoothness.Override(0.45f);
             EditorUtility.SetDirty(p);
             AssetDatabase.SaveAssets();
             return p;

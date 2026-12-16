@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace ArenaRL
@@ -11,6 +12,9 @@ namespace ArenaRL
     /// Ways in:
     ///   headless / command line: -brainA FSM -brainB BTWR -matches 400 -seed 0 -runId eval_fsm_btwr -timeScale 20 (no menu)
     ///   replay check (D-038):    -replayCheck <runId>  re-runs every logged match of a run and compares it with matches.csv
+    ///   bot tuning (D-040):      -tuneEval <job.json>  plays many BT-WR weight sets, results in <job.json>.csv (tools/tuning)
+    ///   training (D-014):        -train RL50 -arenas 8  started by mlagents-learn (see Rl50Training)
+    ///   other rule values (RQ3): -rules <file.json>  for example {"attackWindup":0.3,"attackWindupSpread":0}, with any of the above
     ///   interactive: the menu (ArenaUI) calls BeginSet(setup) or BeginReplay(folder, row).
     public class MatchManager : MonoBehaviour
     {
@@ -87,7 +91,9 @@ namespace ArenaRL
         Vector3 spawnA, spawnB;
         float restartAt = -1f;
         int hitStopLeft;
-        string replayCheckRun;
+        string replayCheckRun, tuneJob, trainBoss;
+        int trainArenas = 8, trainCheck;
+        bool tuning;
         readonly List<ReplayFile.Input> recA = new List<ReplayFile.Input>(), recB = new List<ReplayFile.Input>();
 
         /// True while a hit stop holds the match (view feel only; the steps themselves are unchanged).
@@ -106,10 +112,12 @@ namespace ArenaRL
             fighterA.HitLanded += (t, d, blocked) => OnHit(fighterA, blocked);
             fighterB.HitLanded += (t, d, blocked) => OnHit(fighterB, blocked);
             if (replayCheckRun != null) { ReplayCheck(replayCheckRun); Finish(); return; }
+            if (tuneJob != null) { TuneEval(tuneJob); Finish(); return; }
+            if (trainBoss != null) { Train(); return; }
             if (useMenu) { ShowMenu(); return; }
 
             // Headless / Editor quick test: same as the evaluation protocol.
-            brA = MakeBrain(brainA, btwrWeights); brB = MakeBrain(brainB, btwrWeights);
+            SetBrains(MakeBrain(brainA, btwrWeights), MakeBrain(brainB, btwrWeights));
             logging = logger != null;
             if (logging)
             {
@@ -142,7 +150,7 @@ namespace ArenaRL
                     break;
                 default: brainA = s.aiA; brainB = s.aiB; break;
             }
-            brA = MakeBrain(brainA, btwrWeights); brB = MakeBrain(brainB, btwrWeights);
+            SetBrains(MakeBrain(brainA, btwrWeights), MakeBrain(brainB, btwrWeights));
 
             seed = Environment.TickCount & 0x7fff;     // a new spawn set each time; logged in matches.csv
             runId = $"{s.RunPrefix}_{DateTime.Now:yyyyMMdd_HHmmss}";
@@ -183,9 +191,25 @@ namespace ArenaRL
                 case BrainType.FSM: return new FsmBrain(config);
                 case BrainType.BT: return new BtWrBrain(config, w, randomized: false);
                 case BrainType.BTWR: return new BtWrBrain(config, w, randomized: true);
-                default: throw new NotSupportedException(t + " needs a trained model (not available yet).");
+                default:
+                    var model = RlBrain.Trained(t);
+                    if (model == null)
+                    {
+                        Application.Quit(1);         // a headless run must stop here, not wait forever
+                        throw new NotSupportedException(t + " needs a trained model in Resources/Models.");
+                    }
+                    return new RlBrain(Brains.Label(t), Unity.InferenceEngine.ModelLoader.Load(model), config);
             }
         }
+
+        /// Replaces both brains; an RL brain holds native memory that must be given back.
+        void SetBrains(IFighterBrain a, IFighterBrain b)
+        {
+            (brA as IDisposable)?.Dispose(); (brB as IDisposable)?.Dispose();
+            brA = a; brB = b;
+        }
+
+        void OnDestroy() => SetBrains(null, null);
 
         // ---------- replay (D-038) ----------
 
@@ -206,8 +230,10 @@ namespace ArenaRL
             var a = Make(ta, 0, row["brain_a"]); var b = Make(tb, 1, row["brain_b"]);
             if (a == null || b == null) { error = "This match has no input recording for its human player (logged before replays existed)."; return false; }
 
-            brainA = ta; brainB = tb; brA = a; brB = b;
+            brainA = ta; brainB = tb; SetBrains(a, b);
+            string played = ReplayFile.RulesVersion(folder);
             ReplayWarning = guessed ? "Logged before replays: brains guessed from names, current BT-WR weights used."
+                          : played != ArenaConfig.RulesVersion ? $"Played with {played}. This is {ArenaConfig.RulesVersion}, so the match can go differently."
                           : h.config != JsonUtility.ToJson(config) ? "The rules have changed since this match was played." : "";
             ReplayFolder = folder; ReplayRow = row;
             seed = row.Int("seed"); MatchIndex = row.Index; matchesToRun = 0;
@@ -262,6 +288,61 @@ namespace ArenaRL
             Debug.Log($"[ArenaRL] Replay check '{run}': {ok} match the log, {bad} differ, {skipped} cannot be replayed.");
         }
 
+        // ---------- tuning (D-040) ----------
+
+        [Serializable]
+        class TuneJob { public string brain = "BTWR"; public string[] opponents; public int seed, first, matches; public BtWrWeights[] sets; }
+
+        /// Headless: plays every weight set of a job file against every opponent, as fast as the CPU allows and without logs.
+        /// Same spawns, seeds and steps as a normal run. Writes one line per weight set and opponent to <job>.csv.
+        void TuneEval(string path)
+        {
+            var job = JsonUtility.FromJson<TuneJob>(System.IO.File.ReadAllText(path));
+            var inv = CultureInfo.InvariantCulture;
+            var lines = new List<string> { "set,opponent,n,win,draw,loss,hp_diff,steps,a_light,a_heavy,a_dodge,a_hits,a_blocked,a_gb,a_dmg,b_light,b_heavy,b_dodge,b_hits,b_blocked,b_gb,b_dmg" };
+            tuning = true; logging = false; seed = job.seed;
+            for (int k = 0; k < job.sets.Length; k++)
+                foreach (var opp in job.opponents)
+                {
+                    IFighterBrain Make(string name) => MakeBrain((BrainType)Enum.Parse(typeof(BrainType), name, true), job.sets[k]);
+                    SetBrains(Make(job.brain), Make(opp));
+                    int w = 0, d = 0, l = 0; double hp = 0, steps = 0; var t = new double[14];
+                    for (int i = 0; i < job.matches; i++)
+                    {
+                        MatchIndex = job.first + i;
+                        StartMatch();
+                        while (Running) SimStep();
+                        if (LastWinner == "A") w++; else if (LastWinner == "B") l++; else d++;
+                        hp += (fighterA.Hp - fighterB.Hp) / config.maxHp; steps += Step;
+                        int c = 0;
+                        foreach (var f in new[] { fighterA, fighterB })
+                        {
+                            t[c++] += f.LightAttacks; t[c++] += f.HeavyAttacks; t[c++] += f.Dodges; t[c++] += f.HitsLanded;
+                            t[c++] += f.HitsBlocked; t[c++] += f.GuardBreaks; t[c++] += f.DamageDealt;
+                        }
+                    }
+                    double n = Math.Max(1, job.matches);
+                    var cols = new List<string> { k.ToString(), opp, job.matches.ToString(), w.ToString(), d.ToString(), l.ToString(),
+                                                  (hp / n).ToString("0.00000", inv), (steps / n).ToString("0.0", inv) };
+                    foreach (var x in t) cols.Add((x / n).ToString("0.###", inv));
+                    lines.Add(string.Join(",", cols));
+                }
+            System.IO.File.WriteAllLines(path + ".csv", lines);
+            MatchIndex = job.sets.Length * job.opponents.Length * job.matches;
+        }
+
+        // ---------- training (D-014) ----------
+
+        /// -train RL50: hands the arena to the training loop. The self-play boss will get its own loop here.
+        void Train()
+        {
+            if (trainBoss != BrainType.RL50.ToString()) throw new NotSupportedException("No training loop for " + trainBoss);
+            enabled = false;
+            var standIns = new IFighterBrain[trainArenas];     // used only when no trainer process is connected
+            for (int i = 0; i < standIns.Length; i++) standIns[i] = MakeBrain(brainA == BrainType.Player ? BrainType.Random : brainA, btwrWeights);
+            gameObject.AddComponent<Rl50Training>().Begin(this, trainArenas, trainCheck, standIns);
+        }
+
         // ---------- one match ----------
 
         void StartMatch()
@@ -269,24 +350,29 @@ namespace ArenaRL
             // Matches 2k and 2k+1 use the same spawn; the second one swaps sides (eval protocol: spawns × side swap).
             int spawnId = MatchIndex / 2;
             swapped = MatchIndex % 2 == 1;
-            var rng = new System.Random(unchecked(seed * 100003 + spawnId));
-            float r = config.arenaRadius * spawnRadiusFraction;
-            Vector3 p1, p2;
-            int tries = 0;
-            do { p1 = RandomInCircle(rng, r); p2 = RandomInCircle(rng, r); }
-            while (Vector3.Distance(p1, p2) < minSpawnSeparation && ++tries < 100);
-            float yaw1 = (float)(rng.NextDouble() * 360.0), yaw2 = (float)(rng.NextDouble() * 360.0);
+            DrawSpawn(new System.Random(unchecked(seed * 100003 + spawnId)), out Vector3 p1, out float yaw1, out Vector3 p2, out float yaw2);
 
             spawnA = swapped ? p2 : p1; spawnB = swapped ? p1 : p2;
-            fighterA.ResetFighter(spawnA, swapped ? yaw2 : yaw1);
-            fighterB.ResetFighter(spawnB, swapped ? yaw1 : yaw2);
+            int seedA = unchecked(seed * 7919 + MatchIndex * 2), seedB = unchecked(seedA + 1);
+            fighterA.ResetFighter(spawnA, swapped ? yaw2 : yaw1, seedA);
+            fighterB.ResetFighter(spawnB, swapped ? yaw1 : yaw2, seedB);
             fighterA.Brain = brA; fighterB.Brain = brB;
-            brA.OnMatchStart(unchecked(seed * 7919 + MatchIndex * 2));
-            brB.OnMatchStart(unchecked(seed * 7919 + MatchIndex * 2 + 1));
+            brA.OnMatchStart(seedA);
+            brB.OnMatchStart(seedB);
             Step = 0;
             hitStopLeft = 0;
             recA.Clear(); recB.Clear();
             Running = true;
+        }
+
+        /// Two random places at least minSpawnSeparation apart, each with a random yaw. Training draws its spawns here too.
+        public void DrawSpawn(System.Random rng, out Vector3 p1, out float yaw1, out Vector3 p2, out float yaw2)
+        {
+            float r = config.arenaRadius * spawnRadiusFraction;
+            int tries = 0;
+            do { p1 = RandomInCircle(rng, r); p2 = RandomInCircle(rng, r); }
+            while (Vector3.Distance(p1, p2) < minSpawnSeparation && ++tries < 100);
+            yaw1 = (float)(rng.NextDouble() * 360.0); yaw2 = (float)(rng.NextDouble() * 360.0);
         }
 
         static Vector3 RandomInCircle(System.Random rng, float radius)
@@ -327,17 +413,23 @@ namespace ArenaRL
                 if (brB is PlayerBrain) recB.Add(new ReplayFile.Input(fighterB.CurrentAction, fighterB.AimYaw));
             }
 
-            // D-039: the fighter that moves first alternates every step (a CharacterController stops at the other capsule, so a
-            // fixed order favoured side A); hits are worked out for both before either is applied.
-            if (Step % 2 == 0) { fighterA.Act(dt); fighterB.Act(dt); }
-            else { fighterB.Act(dt); fighterA.Act(dt); }
-            fighterA.ComputeHit(); fighterB.ComputeHit();
-            fighterA.ApplyHit(); fighterB.ApplyHit();
-            fighterA.ApplyReaction(); fighterB.ApplyReaction();
-            fighterA.RecordSnapshot(); fighterB.RecordSnapshot();
+            StepFighters(fighterA, fighterB, Step, dt);
             Step++;
 
             if (fighterA.IsDead || fighterB.IsDead || Step >= MaxSteps) EndMatch();
+        }
+
+        /// One physics step of a match once both fighters have decided; training runs the same step.
+        /// D-039: the fighter that moves first alternates every step (a CharacterController stops at the other capsule, so a
+        /// fixed order favoured side A); hits are worked out for both before either is applied.
+        public static void StepFighters(Fighter a, Fighter b, int step, float dt)
+        {
+            if (step % 2 == 0) { a.Act(dt); b.Act(dt); }
+            else { b.Act(dt); a.Act(dt); }
+            a.ComputeHit(); b.ComputeHit();
+            a.ApplyHit(); b.ApplyHit();
+            a.ApplyReaction(); b.ApplyReaction();
+            a.RecordSnapshot(); b.RecordSnapshot();
         }
 
         void OnHit(Fighter attacker, bool blocked)
@@ -360,6 +452,7 @@ namespace ArenaRL
             LastWinner = winner;
             string who = winner == "A" ? BrainNameA : winner == "B" ? BrainNameB : "nobody";
             LastResult = winner == "draw" ? "Draw" : who + " wins";
+            if (tuning) return;
 
             if (IsReplay)
             {
@@ -425,9 +518,29 @@ namespace ArenaRL
                     case "-runId": runId = v; any = true; break;
                     case "-timeScale": float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out timeScale); any = true; break;
                     case "-replayCheck": replayCheckRun = v; any = true; break;
+                    case "-tuneEval": tuneJob = v; any = true; break;
+                    case "-train": trainBoss = v; any = true; break;
+                    case "-arenas": int.TryParse(v, out trainArenas); break;
+                    case "-checkDecisions": int.TryParse(v, out trainCheck); break;
+                    case "-rules": ChangeRules(v); break;
                 }
             }
             return any;
+        }
+
+        /// -rules: replaces the values named in the file, for this run only. The run's replay.json keeps the values it used.
+        /// JsonUtility skips names it does not know, so they are checked first: a misspelt rule must stop the run.
+        void ChangeRules(string path)
+        {
+            try
+            {
+                string json = System.IO.File.ReadAllText(path);
+                foreach (Match m in Regex.Matches(json, "\"(\\w+)\"\\s*:"))
+                    if (typeof(ArenaConfig).GetField(m.Groups[1].Value) == null) throw new ArgumentException("No rule is called " + m.Groups[1].Value);
+                JsonUtility.FromJsonOverwrite(json, config);
+                Debug.Log($"[ArenaRL] Rules changed for this run: {json}");
+            }
+            catch { enabled = false; Application.Quit(1); throw; }
         }
     }
 }

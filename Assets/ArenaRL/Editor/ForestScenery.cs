@@ -13,13 +13,13 @@ namespace ArenaRL.EditorTools
     /// Colours are the model's (proposed) flat colours, read from the material names; fog and ambient are (proposed).
     public static class ForestScenery
     {
-        public const string FbxPath = "Assets/ArenaRL/Art/Forest/ForestArena.fbx";
+        public const string FbxPath = "Assets/ArenaRL/Art/Forest/Cedars.fbx";
         const string RootName = "ForestArena";
 
-        // Same values as COLORS in forest_arena.py (keep the two in step).
+        // Base colours before grading for the forest haze.
         static readonly (string name, Color c)[] Colors =
         {
-            ("Earth", new Color(0.46f, 0.36f, 0.25f)), ("EarthDark", new Color(0.36f, 0.28f, 0.2f)), ("Grass", new Color(0.33f, 0.45f, 0.22f)),
+            ("Ember", Color.white), ("Earth", new Color(0.46f, 0.36f, 0.25f)), ("EarthDark", new Color(0.36f, 0.28f, 0.2f)), ("Grass", new Color(0.33f, 0.45f, 0.22f)),
             ("GrassDark", new Color(0.24f, 0.35f, 0.17f)), ("Moss", new Color(0.4f, 0.42f, 0.22f)), ("Wood", new Color(0.32f, 0.22f, 0.14f)),
             ("Rope", new Color(0.78f, 0.68f, 0.42f)), ("Paper", new Color(0.95f, 0.95f, 0.92f)), ("Stone", new Color(0.55f, 0.54f, 0.5f)),
             ("StoneDark", new Color(0.42f, 0.41f, 0.38f)), ("Bark", new Color(0.3f, 0.2f, 0.14f)), ("Cedar", new Color(0.14f, 0.27f, 0.16f)),
@@ -28,6 +28,45 @@ namespace ArenaRL.EditorTools
             ("Snow", new Color(0.92f, 0.94f, 0.97f)), ("Vermilion", new Color(0.78f, 0.2f, 0.1f)), ("Black", new Color(0.08f, 0.07f, 0.07f)),
             ("BlueCloth", new Color(0.18f, 0.36f, 0.8f)), ("RedCloth", new Color(0.78f, 0.2f, 0.16f)),
         };
+
+        // Batch entry point, same two importers as ArenaSceneBuilder.
+        public static void BuildReview()
+        {
+            RoninImport.UseRoninInScene();
+            UseForestInScene();
+            ArenaBuild.BuildWindows();
+        }
+
+        static Material Surface(string key, Color baseColor)
+        {
+            bool bough = key == "Cedar" || key == "CedarLight";
+            bool bark = key == "Bark" || key == "Wood";
+            bool weathered = key == "Vermilion" || key.StartsWith("Stone");
+            bool soil = key.StartsWith("Earth");
+            var color = Color.Lerp(baseColor.grayscale * Color.white, baseColor, .55f);
+            if (soil) color = new Color(.72f, .71f, .695f);
+            if (bark) color = new Color(.76f, .765f, .78f);
+            if (key == "Vermilion") color = new Color(1.37f, .68f, .58f);
+            if (key.StartsWith("Stone")) color *= 1.45f;
+            if (bough) color = key == "Cedar" ? new Color(.87f, .93f, 1f) : new Color(.81f, .79f, .65f);
+            if (key == "Grass" || key == "GrassDark" || key == "Moss") color = new Color(.215f, .244f, .175f);
+            if (key == "Ember") return ArenaDecor.Lit("Forest_Ember", new Color(1,.58f,.25f), .4f, new Color(3f,1.38f,.45f));
+            color.a = 1;
+            var m = ArenaDecor.Lit("Forest_" + key, color, key == "Snow" ? .3f : .105f);
+            string map = bough ? "Bough" : bark || weathered ? "BarkGrain" : soil ? "Loam" : null;
+            if (key.EndsWith("Cloth")) m.SetFloat("_Cull", 0);
+            if (map != null) m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/ArenaRL/Art/Forest/{map}.tga"));
+            if (bough)
+            {
+                m.SetFloat("_AlphaClip", 1);
+                m.SetFloat("_Cutoff", .39f);
+                m.SetFloat("_Cull", 0);
+                m.SetOverrideTag("RenderType", "TransparentCutout");
+                m.EnableKeyword("_ALPHATEST_ON");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            }
+            return m;
+        }
 
         static void ImportSettings()
         {
@@ -77,18 +116,42 @@ namespace ArenaRL.EditorTools
                 string key = r.name.Substring(r.name.LastIndexOf('_') + 1);
                 var entry = Colors.FirstOrDefault(e => e.name == key);
                 if (entry.name == null) { Debug.LogWarning("[ArenaRL] forest: no colour for " + r.name); continue; }
-                r.sharedMaterial = ArenaDecor.Lit("Forest_" + key, entry.c, key == "Snow" ? 0.3f : 0.05f);
+                r.sharedMaterial = Surface(key, entry.c);
                 r.shadowCastingMode = key.StartsWith("Mountain") || key == "Snow" || key.StartsWith("Earth") || key.StartsWith("Grass") || key == "Moss"
                     ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
                 n++;
             }
             foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.isStatic = true;
 
-            // Cool mountain haze instead of the colosseum's warm dust; starts nearer so the far peaks fade.
-            RenderSettings.fogColor = new Color(0.62f, 0.68f, 0.72f);
-            RenderSettings.fogStartDistance = 30f; RenderSettings.fogEndDistance = 230f;
-            RenderSettings.ambientEquatorColor = new Color(0.44f, 0.47f, 0.42f);
-            RenderSettings.ambientGroundColor = new Color(0.2f, 0.23f, 0.17f);
+            bool linear = PlayerSettings.colorSpace == ColorSpace.Linear;
+            RenderSettings.fogColor = new Color(.485f, .549f, .63f);
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = .0325f;
+            RenderSettings.ambientSkyColor = new Color(.73f, .82f, .95f);
+            RenderSettings.ambientEquatorColor = new Color(.61f, .66f, .74f);
+            RenderSettings.ambientGroundColor = new Color(.44f, .40f, .37f);
+            var sun = Find(scene, "Sun").GetComponent<Light>();
+            sun.color = new Color(1f, .804f, .55f);
+            sun.intensity = linear ? 1.84f : 1.02f;
+            sun.shadowStrength = .61f;
+            sun.transform.rotation = Quaternion.Euler(32, -116, 0);
+            EditorUtility.SetDirty(sun);
+            var bounce = new GameObject("Sky bounce").AddComponent<Light>();
+            bounce.transform.SetParent(root.transform, false);
+            bounce.type = LightType.Directional;
+            bounce.color = new Color(.76f, .855f, 1f);
+            bounce.intensity = linear ? .67f : .42f;
+            bounce.transform.rotation = Quaternion.Euler(19, 52, 0);
+            bounce.shadows = LightShadows.None;
+            var rim = new GameObject("Sunset rim").AddComponent<Light>();
+            rim.transform.SetParent(root.transform, false);
+            rim.type = LightType.Directional;
+            rim.color = new Color(1f, .72f, .43f);
+            rim.intensity = linear ? .56f : .32f;
+            rim.transform.rotation = Quaternion.Euler(8, 191, 0);
+            rim.shadows = LightShadows.None;
+            RenderSetup.EnsureProfile();
+            AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             var b = root.GetComponentsInChildren<Renderer>().Select(x => x.bounds).Aggregate((a, c) => { a.Encapsulate(c); return a; });
