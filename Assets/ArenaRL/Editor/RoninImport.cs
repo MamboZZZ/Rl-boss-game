@@ -13,13 +13,13 @@ namespace ArenaRL.EditorTools
     /// saya; FighterView splits the blade off by geometry. The r1/r2 face overlay (KN_FaceTex -> Ronin_Face.mat) is still
     /// remapped if an export has it. Human play only; the game rules do not change.
     ///
-    /// Shader decision 2026-12-15 (direction D): every skin material is URP Lit (PBR), one .mat per FBX material in
+    /// Shader decision 2026-12-15 (direction D): clothing uses URP Lit and the R10 portrait uses Hanae, one .mat per FBX material in
     /// Art/Ronin/Materials, remapped onto the model, so textures can be dropped in (Art/Ronin/Textures, see SetupLit).
     /// Until textures exist the materials keep the model's flat colours with the smoothness/metallic of SurfaceOf (proposed).
     public static class RoninImport
     {
         public const string Dir = "Assets/ArenaRL/Art/Ronin";
-        public const string RoninPath = Dir + "/Ronin_r8.fbx";
+        public const string RoninPath = Dir + "/Ronin_r10.fbx";
         public const string FaceTexPath = Dir + "/Ronin_Face.png";
         public const string FaceMatPath = Dir + "/Ronin_Face.mat";
         public const string MatDir = Dir + "/Materials";
@@ -78,9 +78,9 @@ namespace ArenaRL.EditorTools
                 throw new System.InvalidOperationException("Ronin review has missing assets");
             foreach (var m in skin.sharedMaterials)
             {
-                if (!(m.name.StartsWith("R8_") || m.name == "Armor_Brocade")) continue;
+                if (!(m.name.StartsWith("R8_") || m.name.StartsWith("R10_") || m.name == "Armor_Brocade")) continue;
                 bool mapped = m.GetTexture("_BaseMap") != null && m.GetTexture("_BumpMap") != null &&
-                              (m.name == "R8_Mantle" || m.GetTexture("_MetallicGlossMap") != null);
+                              (m.name == "R8_Mantle" || m.name == "R10_Mantle" || m.GetTexture("_MetallicGlossMap") != null);
                 if (!mapped) throw new System.InvalidOperationException($"Check texture bindings on {m.name}");
             }
             Debug.Log($"[RoninReview] clips={clips.Length} verts={skin.sharedMesh.vertexCount} bones={skin.bones.Length} surfaces={string.Join(",", skin.sharedMaterials.Select(m => m.name))}");
@@ -96,6 +96,7 @@ namespace ArenaRL.EditorTools
                 scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/ArenaRL/Scenes/Arena.unity");
             var views = Object.FindObjectsByType<FighterView>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             foreach (var v in views) { AssignRonin(v); EditorUtility.SetDirty(v); }
+            ForestScenery.ApplyPortraitLighting(scene);
             UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
             Debug.Log($"[ArenaRL] ronin assigned to {views.Length} fighters");
         }
@@ -227,13 +228,13 @@ namespace ArenaRL.EditorTools
             {
                 var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
                 m.shader = lit;
-                if (m.name.StartsWith("R8_") || m.name == "Armor_Brocade")
+                if (m.name.StartsWith("R8_") || m.name.StartsWith("R10_") || m.name == "Armor_Brocade")
                 {
                     if (SetupLit(m, m.name, TexDir)) textured++;
                 }
                 n++;
             }
-            Debug.Log($"[ArenaRL] ronin: {n} URP Lit materials in {MatDir}, {textured} with textures from {TexDir}");
+            Debug.Log($"[ArenaRL] ronin: {n} URP materials in {MatDir}, {textured} with textures from {TexDir}");
         }
 
         /// URP Lit settings for one skin material. Textures, if found in texDir: base colour (sRGB), normal map, and a
@@ -278,13 +279,15 @@ namespace ArenaRL.EditorTools
             if (surfaceName == "Ronin_Cloth" || surfaceName == "Armor_Gi" || surfaceName == "Armor_Panels") m.SetFloat("_Cull", 0);
             if (surfaceName == "Skin") m.SetFloat("_BumpScale", .52f);
             if (surfaceName == "Armor_Brocade" || surfaceName == "R8_Craft") m.SetFloat("_Cull", 0);
+            if (surfaceName == "R10_Visage") m.SetFloat("_BumpScale", .55f);
+            if (surfaceName == "R10_Mane") m.SetFloat("_BumpScale", .8f);
             if (surfaceName == "R8_Face") m.SetFloat("_BumpScale", .63f);
-            if (surfaceName == "R8_Mantle")
+            if (surfaceName == "R8_Mantle" || surfaceName == "R10_Mantle")
             {
                 m.SetFloat("_Smoothness", .19f);
                 m.SetFloat("_BumpScale", .8f);
             }
-            if (surfaceName == "Ronin_Fur" || surfaceName == "R8_Mantle")
+            if (surfaceName == "Ronin_Fur" || surfaceName == "R8_Mantle" || surfaceName == "R10_Mantle")
             {
                 m.SetFloat("_Cull", 0);
                 m.SetFloat("_AlphaClip", 1f);
@@ -294,6 +297,30 @@ namespace ArenaRL.EditorTools
                 m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
             if (surfaceName == "Ronin_Visage") m.SetFloat("_Smoothness", .28f);
+            if (surfaceName == "R10_Visage" || surfaceName == "R10_Mane" || surfaceName == "R10_Fringe" || surfaceName == "R10_Iris")
+            {
+                var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/Hanae.shader");
+                if (shader == null || ShaderUtil.ShaderHasError(shader))
+                    throw new System.InvalidOperationException("Hanae surface shader is missing or has compile errors");
+                m.shader = shader;
+                bool hair = surfaceName == "R10_Mane" || surfaceName == "R10_Fringe", eye = surfaceName == "R10_Iris";
+                m.SetFloat("_Eyes", eye ? 1 : 0);
+                m.SetFloat("_Hair", hair ? 1 : 0);
+                m.DisableKeyword("_RONIN_EYES");
+                m.DisableKeyword("_RONIN_HAIR");
+                if (eye) m.EnableKeyword("_RONIN_EYES");
+                if (hair) m.EnableKeyword("_RONIN_HAIR");
+                if (surfaceName == "R10_Fringe")
+                {
+                    m.SetFloat("_Cull", 0);
+                    m.SetFloat("_BumpScale", .62f);
+                    m.SetFloat("_AlphaClip", 1);
+                    m.SetFloat("_Cutoff", .43f);
+                    m.SetOverrideTag("RenderType","TransparentCutout");
+                    m.EnableKeyword("_ALPHATEST_ON");
+                    m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                }
+            }
             m.EnableKeyword("_EMISSION");
             EditorUtility.SetDirty(m);
             return any;

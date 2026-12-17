@@ -17,15 +17,115 @@ namespace ArenaRL
         float weightPhase, pivot, yawSpeed, inertia, overshoot, turnPhase;
         bool haveHeading, gripBound;
         Vector3 lastHeading, lastTravel;
-        readonly Drape[] cloth = new Drape[7];
+        readonly Drape[] cloth = new Drape[9];
+
+        // Bind in head space from the rest landmarks. These are visual bones only.
+        struct Feature
+        {
+            public Transform bone;
+            public Vector3 rest;
+            public void Bind(Transform joint)
+            {
+                bone = joint;
+                if (bone) rest = bone.localPosition;
+            }
+            public void Pose(Vector3 displacement) => bone.localPosition = rest + displacement;
+        }
+
+        struct Eye
+        {
+            public Feature upper, lower, brow, iris;
+            public bool Bind(Func<string,Transform> bone, string suffix)
+            {
+                upper.Bind(bone("lidU_" + suffix)); lower.Bind(bone("lidD_" + suffix));
+                iris.Bind(bone("iris_" + suffix)); brow.Bind(bone("brow_" + suffix));
+                return upper.bone && lower.bone && iris.bone && brow.bone;
+            }
+        }
+
+        Eye eyeL, eyeR;
+        Feature chin;
+        Vector3 eyeUp, eyeAcross, eyeForward;
+        float expressionAge, nextBlink, tension;
+        int blinkIndex;
+        bool faceBound;
+
+        internal Transform PortraitAnchor => kHead;
+        Vector3 portraitEye;
+        int portraitFrame = -10;
+        internal void PortraitLook(Vector3 eye)
+        {
+            portraitEye = eye;
+            portraitFrame = Time.frameCount;
+        }
+        void BindExpression(Func<string,Transform> bone)
+        {
+            faceBound = eyeL.Bind(bone, "l") && eyeR.Bind(bone, "r") && kHead;
+            if (!faceBound) return;
+            chin.Bind(bone("chin"));
+            // 72 and 26 mm are distances between the rest markers on the R10 rig.
+            eyeAcross = (eyeR.iris.rest - eyeL.iris.rest) / 72f;
+            eyeUp = ((eyeR.brow.rest - eyeR.lower.rest) + (eyeL.brow.rest - eyeL.lower.rest)) / 52f;
+            eyeForward = Vector3.Cross(eyeAcross, eyeUp).normalized * eyeUp.magnitude;
+            if (Vector3.Dot(kHead.TransformVector(eyeForward), transform.forward) < 0) eyeForward = -eyeForward;
+            nextBlink = teamColor.b > teamColor.r ? 1.46f : 2.65f;
+            expressionAge = tension = blinkIndex = 0;
+        }
+
+        void Expression(float dt, bool dead, bool focused, bool impact, float progress)
+        {
+            if (!faceBound) return;
+            expressionAge += dt;
+            float age = expressionAge - nextBlink;
+            float shut = age < 0 ? 0 : age < .073f ? Mathf.SmoothStep(0, 1, age / .073f)
+                : Mathf.SmoothStep(1, 0, (age - .097f) / .123f);
+            if (age >= .22f)
+            {
+                nextBlink += 3.37f + 1.14f * Mathf.Sin(++blinkIndex * 2.31f);
+            }
+            if (impact) shut = Mathf.Max(shut, .78f * Mathf.Clamp01(1 - progress * 2.8f));
+            if (dead) shut = 1;
+            float offset = expressionAge + (teamColor.b > teamColor.r ? .13f : 1.9f);
+            tension = Mathf.Lerp(tension, impact ? 1 : focused ? .63f : 0, 1 - Mathf.Exp(-dt * 12));
+            float glance = .42f * (float)Math.Tanh(4f * Mathf.Sin(2.84f * offset)) + .22f * Mathf.Sin(offset * 5.13f);
+            float lift = .17f * Mathf.Sin(offset * 3.89f) + tension * .13f;
+            // The menu camera is a stationary observer. Turn the neck first, then the eyes.
+            // Instant expiry keeps the game camera completely independent of the pose.
+            if (Time.frameCount - portraitFrame <= 1 && gazeAxis != Vector3.zero)
+            {
+                Vector3 dir = (portraitEye - kHead.position - Vector3.up*.094f).normalized;
+                Quaternion look = Quaternion.FromToRotation(kHead.rotation*gazeAxis, dir);
+                look = Quaternion.RotateTowards(Quaternion.identity, look, 11f);
+                kHead.rotation = look * kHead.rotation;
+                glance += 1.77f * Vector3.Dot(dir, kHead.TransformVector(eyeAcross).normalized);
+                lift += .33f;
+            }
+            void Animate(Eye e, float side)
+            {
+                float amount = Mathf.Clamp01(shut + .065f*tension + .02f + .017f*Mathf.Sin(offset*2.25f + side*.22f));
+                e.upper.Pose(eyeUp * (-8.44f*amount) + eyeForward * (1.93f*amount + .59f*Mathf.Sin(amount*Mathf.PI)));
+                e.lower.Pose(eyeUp * (2.04f*amount+.23f*tension) + eyeForward * (.64f*amount));
+                e.brow.Pose(eyeUp * (-1.47f*tension - shut*.53f + .33f*Mathf.Sin(offset*2.45f+side*.68f))
+                    - eyeAcross * (side*tension*.76f));
+                e.iris.Pose(eyeAcross * (glance - side*.17f) + eyeUp*lift);
+            }
+            Animate(eyeL, -1); Animate(eyeR, 1);
+            if (chin.bone)
+            {
+                // Let the lower lip and jaw set on contact. Never rotate the head or move the sword.
+                float breath = .21f * Mathf.Sin(2.27f * offset);
+                float brace = .59f*tension + (impact ? .37f*shut : 0);
+                chin.Pose(eyeUp*(breath+brace) - eyeForward*(.32f*tension));
+            }
+        }
 
         void BindDrapes(Func<string,Transform> bone)
         {
             gripL = bone("hand_l");
             gripR = bone("hand_r");
-            string[] names = { "skirt_l", "skirt_r", "coat_l", "coat_r", "tail_l", "tail_r", "crest" };
+            string[] names = { "skirt_l", "skirt_r", "coat_l", "coat_r", "tail_l", "tail_r", "crest", "tress_l", "tress_r" };
             for (int i = 0; i < names.Length; i++)
-                cloth[i] = new Drape(bone(names[i]), i < 2 ? 23f : i < 4 ? 18f : 15f);
+                cloth[i] = new Drape(bone(names[i]), i < 2 ? 23f : i < 4 ? 18f : i < 7 ? 15f : 21f);
         }
 
         // Sample the artist's paired grip once. During layer transitions a normal quaternion blend
@@ -47,11 +147,11 @@ namespace ArenaRL
             pStride.SetTime(gaitPhase * Len(pStride));
             pFootwork.SetTime(gaitPhase * Len(pFootwork));
             pSlip.SetTime(Mathf.Clamp01(stepTime / Mathf.Max(.05f,stepEnd)) * Len(pSlip));
-            float period = Mathf.Lerp(.24f,.51f,stopPower);
+            float period = Mathf.Lerp(.24f, .565f, stopPower);
             float phase = Mathf.Clamp01(stopTime / period);
             pPlant.SetTime(phase * Len(pPlant));
             float brake = !moving && !react && stopTime < period
-                ? stopPower * (1 - Mathf.SmoothStep(0,1,phase)) * (1-dodge) : 0;
+                ? stopPower * (1 - Range(phase,.39f,1)) * (1-dodge) : 0;
             float room = 1 - brake;
             run *= room;
             walk *= room;
@@ -66,7 +166,7 @@ namespace ArenaRL
             if (Mathf.Abs(delta)>70f || dt>.2f) { delta=0; yawSpeed=0; }
             yawSpeed=Mathf.Lerp(yawSpeed,Mathf.Clamp(delta/Mathf.Max(.003f,dt),-320,320),1-Mathf.Exp(-14*dt));
             pivot=Mathf.Clamp(yawSpeed/200f,-1,1) * (1 - Mathf.Clamp01(walk+run+dodge));
-            if (Mathf.Abs(delta) > .015f) turnPhase=Mathf.Repeat(turnPhase+Mathf.Abs(delta)/79f,1);
+            PlanPivot(!moving && dodge < .01f && !react && stopTime >= .552f, delta);
             weightPhase=Mathf.Sin((gaitPhase+.04f)*Mathf.PI*2f);
         }
 
@@ -76,7 +176,7 @@ namespace ArenaRL
             float ready=(1-loco)*(1-dodge);
             float cycle=Mathf.Sin(time*1.23f);
             float pulse=Pulse(stopTime / Mathf.Lerp(.23f,.46f,stopPower),.26f)*stopPower;
-            float landing=(1-dodge) * pulse;
+            float landing = (1 - dodge) * pulse;
             float plantSide = Mathf.Cos((gaitPhase-.19f)*Mathf.PI*2f)>0 ? -1:1;
             float step = Mathf.Sin(turnPhase*Mathf.PI*2);
             float sideways = -.041f*weightPhase*loco + .014f*ready*cycle
@@ -169,6 +269,9 @@ namespace ArenaRL
                 cloth[i].Update(interp,new Vector3(-lift*6+flap*5,side*10-s*1.6f,-turn*10),dt);
                 cloth[i+2].Update(interp,new Vector3(-lift*15+flap*4,side*13-s*3,-turn*14),dt);
                 cloth[i+4].Update(interp,new Vector3(-lift*23+flap*6,side*22-turn*12-s*8,-turn*11),dt);
+                float sway = Mathf.Sin(expressionAge*2.43f+s*.42f);
+                cloth[i+7].Update(interp,new Vector3(Mathf.Clamp(lift*3.7f+flap*2.5f,-4,5)+.7f*sway,
+                    side*3.2f-turn*4.3f, Mathf.Clamp(turn*5-side*3.1f,-5,5)+.74f*sway),dt);
             }
             cloth[6].Update(interp,new Vector3(lift*11,-side*8+turn*16,-turn*9),dt);
         }

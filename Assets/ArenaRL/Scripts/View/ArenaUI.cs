@@ -45,6 +45,8 @@ namespace ArenaRL
         readonly int[] atkTotal = { 1, 1 }, lastAtkCd = { 0, 0 };
 
         public bool Paused => paused;
+        internal bool ShowPortrait { get; private set; } = true;
+        internal bool PreviewRed => setup.mode == GameMode.PvAI && setup.playerSide == 1;
 
         void Start()
         {
@@ -177,6 +179,18 @@ namespace ArenaRL
             menuLayer.Clear();
             menuCard = new VisualElement(); menuCard.AddToClassList("card");
             menuLayer.Add(menuCard);
+            var framing = Button(ShowPortrait ? "View outfit" : "Portrait", "ghost", () =>
+            {
+                ShowPortrait = !ShowPortrait;
+                BuildMenu();
+            });
+            framing.style.position = Position.Absolute;
+            framing.style.right = 48f;
+            framing.style.bottom = 42f;
+            framing.style.width = 188f;
+            framing.style.backgroundColor = new Color(.032f, .045f, .059f, .86f);
+            menuLayer.Add(framing);
+
             menuCard.Add(Text("ARENA", "title"));
             menuCard.Add(Text("1v1 boss AI testbed: self-play RL vs hand-authored bots", "subtitle"));
 

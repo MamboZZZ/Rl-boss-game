@@ -96,6 +96,40 @@ namespace ArenaRL.EditorTools
             foreach (var r in walls.GetComponentsInChildren<MeshRenderer>(true)) { r.enabled = on; EditorUtility.SetDirty(r); }
         }
 
+        // The importer and the full scenery builder share one grade. Touch only existing scene lights.
+        internal static void ApplyPortraitLighting(Scene scene)
+        {
+            var root = Find(scene, RootName);
+            var key = Find(scene, "Sun");
+            if (!root || !key) return;
+            var sun = key.GetComponent<Light>();
+            var bounce = root.transform.Find("Sky bounce")?.GetComponent<Light>();
+            var rim = root.transform.Find("Sunset rim")?.GetComponent<Light>();
+            if (!sun || !bounce || !rim) return;
+            bool linear = PlayerSettings.colorSpace == ColorSpace.Linear;
+            RenderSettings.fogColor = new Color(.358f, .519f, .548f);
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = .038f;
+            RenderSettings.ambientSkyColor = new Color(.79f, .884f, .906f);
+            RenderSettings.ambientEquatorColor = new Color(.682f, .726f, .737f);
+            RenderSettings.ambientGroundColor = new Color(.491f, .439f, .421f);
+            sun.color = new Color(1f, .915f, .836f);
+            sun.intensity = linear ? 1.26f : .82f;
+            sun.shadowStrength = .39f;
+            sun.transform.rotation = Quaternion.Euler(41, -116, 0);
+            bounce.color = new Color(.83f, .938f, 1f);
+            bounce.intensity = linear ? .76f : .44f;
+            bounce.transform.rotation = Quaternion.Euler(24, 51, 0);
+            rim.color = new Color(1f, .884f, .729f);
+            rim.intensity = linear ? .79f : .41f;
+            rim.transform.rotation = Quaternion.Euler(15, 189, 0);
+            foreach (var light in new[] { sun, bounce, rim })
+            {
+                EditorUtility.SetDirty(light);
+                EditorUtility.SetDirty(light.transform);
+            }
+        }
+
         /// Batch: -executeMethod ArenaRL.EditorTools.ForestScenery.UseForestInScene. Edits Arena.unity in place (D-021 rule).
         [MenuItem("ArenaRL/Scenery/Use forest clearing")]
         public static void UseForestInScene()
@@ -123,33 +157,14 @@ namespace ArenaRL.EditorTools
             }
             foreach (var t in root.GetComponentsInChildren<Transform>(true)) t.gameObject.isStatic = true;
 
-            bool linear = PlayerSettings.colorSpace == ColorSpace.Linear;
-            RenderSettings.fogColor = new Color(.485f, .549f, .63f);
-            RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = .0325f;
-            RenderSettings.ambientSkyColor = new Color(.73f, .82f, .95f);
-            RenderSettings.ambientEquatorColor = new Color(.61f, .66f, .74f);
-            RenderSettings.ambientGroundColor = new Color(.44f, .40f, .37f);
-            var sun = Find(scene, "Sun").GetComponent<Light>();
-            sun.color = new Color(1f, .804f, .55f);
-            sun.intensity = linear ? 1.84f : 1.02f;
-            sun.shadowStrength = .61f;
-            sun.transform.rotation = Quaternion.Euler(32, -116, 0);
-            EditorUtility.SetDirty(sun);
-            var bounce = new GameObject("Sky bounce").AddComponent<Light>();
-            bounce.transform.SetParent(root.transform, false);
-            bounce.type = LightType.Directional;
-            bounce.color = new Color(.76f, .855f, 1f);
-            bounce.intensity = linear ? .67f : .42f;
-            bounce.transform.rotation = Quaternion.Euler(19, 52, 0);
-            bounce.shadows = LightShadows.None;
-            var rim = new GameObject("Sunset rim").AddComponent<Light>();
-            rim.transform.SetParent(root.transform, false);
-            rim.type = LightType.Directional;
-            rim.color = new Color(1f, .72f, .43f);
-            rim.intensity = linear ? .56f : .32f;
-            rim.transform.rotation = Quaternion.Euler(8, 191, 0);
-            rim.shadows = LightShadows.None;
+            foreach (string title in new [] { "Sky bounce", "Sunset rim" })
+            {
+                var fill = new GameObject(title).AddComponent<Light>();
+                fill.transform.SetParent(root.transform, false);
+                fill.type = LightType.Directional;
+                fill.shadows = LightShadows.None;
+            }
+            ApplyPortraitLighting(scene);
             RenderSetup.EnsureProfile();
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);

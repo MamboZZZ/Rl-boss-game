@@ -1,0 +1,3 @@
+version,contact_pairs,steps_over25,share_over25_pct,max_mm,p99_mm,pelvis_peak_mm,sole_min_mm,max_stationary_sole_mm,moving_grounded,moving_samples,max_grip_span_mm
+R9Ground,1868,0,0.0,17.66,7.48,68.0,1.4,10.1,170,210,0.8
+R10Release,1871,0,0.0,19.29,5.8,75.8,1.6,10.1,169,210,0.7

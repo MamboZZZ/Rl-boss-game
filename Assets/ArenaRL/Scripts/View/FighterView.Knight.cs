@@ -132,6 +132,7 @@ namespace ArenaRL
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
             kSkin = go.GetComponentInChildren<SkinnedMeshRenderer>(true);
             kSkin.updateWhenOffscreen = true;
+            kSkin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             kSkin.gameObject.layer = hide;
             float h = Mathf.Max(0.01f, kSkin.bounds.size.y);           // bind pose height
             kModel.localScale = Vector3.one * (knightHeight / h);
@@ -279,6 +280,7 @@ namespace ArenaRL
             }
             BindPoseControls();
             BindDrapes(Bone);
+            BindExpression(Bone);
             all = root.GetComponentsInChildren<Renderer>(true);
             MeasureClips(go, clips);                                    // after the sword tip was found from the rest pose
             BindCarry(go, clips);
@@ -465,6 +467,7 @@ namespace ArenaRL
             float runMix = Mathf.Clamp01((speed - 1.6f) / 1.4f);
             bool moving = speed > 0.15f && loco > 0f;
             // Retain the last stride through braking, with more compression after a sprint or quickstep.
+            evadeStart = !wasDodge && dodge;
             if ((wasDodge && !dodge) || (!moving && travel > .15f && !dodge))
             {
                 stopTime = 0f;
@@ -479,7 +482,7 @@ namespace ArenaRL
             float settle = stopPower * Pulse(stopTime / duration, .29f);
             if (moving || dodge || dead || won || stagger || stun) { settle = 0; stopTime = 1f; }
             strideBlend = Mathf.MoveTowards(strideBlend, loco, dt * (moving ? 12f : 7f));
-            sprintBlend = Mathf.MoveTowards(sprintBlend, moving ? runMix : sprintBlend, dt * 10f);
+            sprintBlend = moving && !trackedMotion ? runMix : Mathf.MoveTowards(sprintBlend, moving ? runMix : sprintBlend, dt * 10f);
             runMix = sprintBlend;
             loco = won || dead ? 0f : strideBlend;
             float ang = moving ? Mathf.Atan2(lv.x, lv.z) * Mathf.Rad2Deg : 0f;
@@ -487,12 +490,7 @@ namespace ArenaRL
             float legTarget = moving ? Mathf.Clamp(backward ? Mathf.DeltaAngle(0f, ang - 180f) : ang, -80f, 80f) * loco : 0f;
             legYaw = Mathf.LerpAngle(legYaw, legTarget, k);
             float cycle = Mathf.Max(0.1f, Mathf.Lerp(walkCycleMeters, runCycleMeters, runMix));
-            float distance = Vector3.Distance(interp.position, lastRenderPosition);
-            if (!trackedMotion || distance > .5f) distance = speed * dt;
-            lastRenderPosition = interp.position;
-            trackedMotion = moving;
-            if (moving) gaitPhase = Mathf.Repeat(gaitPhase + (backward ? -1f : 1f) * distance / cycle, 1f);
-
+            AdvanceFeet(dt, lv, moving, backward, cycle, dodge, dead || won);
             float run = loco * runMix * (1f - rollW), walk = loco * (1f - runMix) * (1f - rollW);
             float jump = won ? 1f : 0f, death = dead ? 1f : 0f;
             float idle = Mathf.Max(0f, 1f - run - walk - rollW - jump - death);
@@ -540,7 +538,13 @@ namespace ArenaRL
             layers.SetInputWeight(3, heavyW);
             guardTime = block ? guardTime + dt : 0f;
             blockW = Mathf.MoveTowards(blockW, block ? 1f : 0f, dt * (block ? 11f : 7.5f));
-            if (block) pBlock.SetTime(Mathf.Min(guardTime, Len(pBlock)));
+            if (block)
+            {
+                const float entry = 12f / 30f;
+                float span = Len(pBlock) - entry;
+                pBlock.SetTime(guardTime <= entry || span < .3f ? Mathf.Min(guardTime, Len(pBlock))
+                    : entry + Mathf.Repeat(guardTime - entry, span));
+            }
             layers.SetInputWeight(4, Mathf.SmoothStep(0, 1, blockW));
             absorbTime += dt;
             float absorb = block ? Pulse(absorbTime / .33f, .22f) : 0f;
@@ -576,16 +580,20 @@ namespace ArenaRL
             root.localRotation = Quaternion.identity;
             if (!dead && !won && kBodyBone != null && kFootL != null && kFootR != null)
             {
+                Gesture(s, p, heavy, !moving && !dodge && pivotFoot == 0 && stopTime > .26f);
                 float impact = stun ? Pulse(p, .19f) : 0f;
                 float broken = stagger ? Pulse(p, .21f) : 0f;
                 float drive = attack ? (s == CombatState.Active ? Mathf.SmoothStep(-.3f, 1f, p)
                     : s == CombatState.Windup ? -.3f * Mathf.SmoothStep(0, 1, p) : 1f - Mathf.SmoothStep(0, 1, p)) : 0;
                 float push = drive * (heavy ? .181f : .081f);
-                float sink = .033f * blockW + .052f * absorb + .07f * impact + .13f * broken
+                float load = moving ? Window(travelAge,0,.052f,.06f,.19f) : 0;
+                float sink = .029f * load + .033f * blockW + .052f * absorb + .07f * impact + .115f * broken
                     + .091f * settle + Mathf.Abs(push) * .48f + .021f * strideBlend;
                 var shift = brakeDirection * (.071f * settle) + Vector3.forward * (push - .058f * absorb
                     - .077f * impact - .121f * broken) + recoilDir * (.039f * recoil);
                 shift += WeightShift(t,loco,runMix,rollW,settle,drive,heavy);
+                shift.x += (firstSupportLeft ? -.034f : .034f) * load + .042f * broken;
+                shift.z += -.035f * broken + .022f * strikeFoot.z;
                 // A short check step stays upright. After a sprint or dodge, the hips
                 // brake before the shoulder line catches up and then rolls back.
                 float weight = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.33f,.91f,stopPower));
@@ -601,7 +609,7 @@ namespace ArenaRL
                 var heading = interp.rotation * Quaternion.Euler(0, legYaw, 0);
                 float phase = Mathf.Repeat(gaitPhase, .5f);
                 float bob = -Mathf.Cos((phase - .196f) * Mathf.PI * 4f);
-                float desired = floor + Mathf.Lerp(.942f, .897f, runMix) + bob * Mathf.Lerp(.012f, .024f, runMix);
+                float desired = floor + Mathf.Lerp(.876f, .882f, runMix) + bob * Mathf.Lerp(.015f, .028f, runMix);
                 float ground = Mathf.Lerp(kBodyBone.position.y, desired, loco * (1 - rollW));
                 if (!moving)
                 {
@@ -609,16 +617,26 @@ namespace ArenaRL
                     float air = dodge ? .007f + .018f * Mathf.Sin(p * Mathf.PI) : .006f;
                     ground -= Mathf.Clamp(low - air, -.038f, .15f);
                 }
+                // Ground the pelvis independently of the lower-body clip while the boots move between supports.
+                // This avoids a one-frame drop when the dodge layer returns to the idle legs.
+                if (dodge) ground = floor + .809f + .043f * Mathf.Sin(p * Mathf.PI) - .083f * Range(p,.48f,1);
+                else if (stopTime < .22f && stopPower > .98f)
+                    ground = Mathf.Lerp(floor + .743f,ground,Range(stopTime,0,.205f));
                 kBodyBone.position += Vector3.up * (ground - kBodyBone.position.y);
                 left.Target(this, kFootL, floor, moving, dodge, gaitPhase, cycle, heading);
                 right.Target(this, kFootR, floor, moving, dodge, Mathf.Repeat(gaitPhase + .5f, 1f), cycle, heading);
                 kBodyBone.position += interp.TransformDirection(shift) - Vector3.up * sink;
+                float bodyY = StabilizeHeight(kBodyBone.position.y,floor,moving,dodge);
+                kBodyBone.position += Vector3.up * (bodyY - kBodyBone.position.y);
                 float drop = Mathf.Max(left.NeedDrop(kFootL), right.NeedDrop(kFootR));
                 kBodyBone.position -= Vector3.up * drop;
+                // Feed back the solved height. A transient reach limit must not snap back on the next sample.
+                hipHeight -= drop;
+                if (drop > .001f) hipVelocity = Mathf.Min(0, hipVelocity);
                 if (kHips != null)
                 {
                     var axis = interp.right * direction.z - interp.forward * direction.x;
-                    float bend = 6f * settle + 29f * brace + 17f * dive - 4.2f * returnArc;
+                    float bend = 6f * settle + 25f * brace + 17f * dive - 3.7f * returnArc;
                     // Rearward evasions use a shorter back arch. Keep the gaze on the arena.
                     if (direction.z < -.1f) bend *= .49f;
                     kHips.rotation = Quaternion.AngleAxis(bend, axis)
@@ -634,8 +652,10 @@ namespace ArenaRL
                 Fabric(dt, lv, drive, broken, recoil);
             }
             else left.locked = right.locked = false;
+            Expression(dt, dead, attack || block, stun || stagger, p);
             left.Stamp(kFootL, interp.position.y - 1);
             right.Stamp(kFootR, interp.position.y - 1);
+            CastBodyShade(interp.position.y - 1);
 
             // Colours: armour in team colour; glow builds in wind-up; darker in recovery. In active only the sword and the
             // slash glow, so the attacker keeps its team colour (review item 6). The hit flash whitens the victim's armour

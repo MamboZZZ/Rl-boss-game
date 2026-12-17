@@ -109,7 +109,7 @@ def build():
     return base
 
 
-def export(path):
+def export(path, sample_step=1.0):
     ronin = build()
     for a in list(bpy.data.actions):
         if a.name not in CLIPS:
@@ -133,7 +133,7 @@ def export(path):
         bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY'},
                                  add_leaf_bones=False, bake_anim=True, bake_anim_use_all_actions=True,
                                  bake_anim_use_nla_strips=False, bake_anim_force_startend_keying=True,
-                                 bake_anim_simplify_factor=0.0)
+                                 bake_anim_step=sample_step, bake_anim_simplify_factor=0.0)
     me = ronin.data
     return {'path': path, 'faces': len(me.polygons), 'tris': sum(len(p.vertices) - 2 for p in me.polygons),
             'mats': [m.name for m in me.materials], 'actions': sorted(a.name for a in bpy.data.actions)}

@@ -97,6 +97,7 @@ namespace ArenaRL
             else if (PlayerMode) PlayerLook(paused);
             else { Unlock(); if (!paused) SpectatorInput(); }
 
+            if (!match.InMenu) PortraitDepth(0);
             Place(dt);
 
             // Screen shake after hits (visual only): a damped swing along the hit direction instead of random jitter ([118]).
@@ -177,20 +178,64 @@ namespace ArenaRL
             if (wheel != 0f) zoom = Mathf.Clamp(zoom * (1f - wheel * 0.1f), 0.5f, 2f);
         }
 
+        // This lens is restricted to the menu and opt-in portrait recordings.
+        UnityEngine.Rendering.Volume portraitLens;
+        UnityEngine.Rendering.Universal.DepthOfField portraitFocus;
+        internal void PortraitDepth(float distance)
+        {
+            if (distance <= 0)
+            {
+                if (portraitLens && portraitLens.enabled) portraitLens.enabled = false;
+                return;
+            }
+            if (!portraitLens)
+            {
+                var go = new GameObject("Menu focus");
+                go.transform.SetParent(transform, false);
+                portraitLens = go.AddComponent<UnityEngine.Rendering.Volume>();
+                portraitLens.priority = 110;
+                portraitLens.isGlobal = true;
+                portraitFocus = portraitLens.profile.Add<UnityEngine.Rendering.Universal.DepthOfField>(true);
+                portraitFocus.mode.Override(UnityEngine.Rendering.Universal.DepthOfFieldMode.Gaussian);
+                portraitFocus.highQualitySampling.Override(true);
+                portraitFocus.gaussianMaxRadius.Override(1.43f);
+            }
+            portraitFocus.gaussianStart.Override(distance + .36f);
+            portraitFocus.gaussianEnd.Override(distance + 2.05f);
+            if (!portraitLens.enabled) portraitLens.enabled = true;
+        }
+
+        FighterView previewBlue, previewRed;
+        void FrameMenu()
+        {
+            cam.cullingMask = fullMask;
+            bool portrait = !menu || menu.ShowPortrait;
+            bool red = menu && menu.PreviewRed;
+            var fighter = red ? match.fighterB : match.fighterA;
+            if (!previewBlue) previewBlue = match.fighterA.GetComponent<FighterView>();
+            if (!previewRed) previewRed = match.fighterB.GetComponent<FighterView>();
+            var view = red ? previewRed : previewBlue;
+            var head = view ? view.PortraitAnchor : null;
+            var focus = portrait && head ? head.position + Vector3.up * .064f :
+                fighter.RenderPosition + Vector3.up * (portrait ? .68f : .24f);
+            float sway = Mathf.Sin(overviewYaw * Mathf.Deg2Rad * 2.1f);
+            var arm = fighter.transform.rotation * Quaternion.Euler(0, (portrait ? -27f + 10f*sway : -36f + 7f*sway), 0);
+            float distance = portrait ? 1.27f : 3.32f;
+            cam.fieldOfView = portrait ? 26.8f : 33f;
+            float width = distance * Mathf.Tan(.5f * Mathf.Deg2Rad * cam.fieldOfView) * 2 * cam.aspect;
+            var offset = arm * Vector3.right * width * Mathf.Clamp(.36f / cam.aspect, .14f, .244f);
+            var position = focus + arm * new Vector3(0, portrait ? .038f : .16f, distance);
+            cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus + offset - position));
+            if (view && portrait) view.PortraitLook(position);
+            PortraitDepth(distance);
+        }
+
         void Place(float dt)
         {
             float k = 1f - Mathf.Exp(-10f * dt);
             if (match.InMenu)
             {
-                // The same real-time skin and light rig as gameplay. Frame blue next to the setup card.
-                cam.cullingMask = fullMask;
-                cam.fieldOfView = 33f;
-                var focus = match.fighterA.RenderPosition + Vector3.up * .27f;
-                var arm = Quaternion.Euler(0, 54f + 7f * Mathf.Sin(overviewYaw * Mathf.Deg2Rad), 0);
-                var position = focus + arm * new Vector3(0, .16f, 3.12f);
-                var offset = arm * Vector3.right * .73f;
-                cam.transform.position = position;
-                cam.transform.rotation = Quaternion.LookRotation(focus + offset - position);
+                FrameMenu();
                 return;
             }
             if (target < 0)
