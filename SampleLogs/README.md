@@ -53,6 +53,23 @@
 | `heavy`, `opp_heavy` | 1 เมื่อท่าที่กำลังทำของตัวเองหรือของคู่ต่อสู้เป็น heavy attack |
 | `combo`, `opp_combo` | ลำดับท่าในคอมโบโจมตีเบา 0–3 (N1–N4) |
 
+## ดู replay ของชุดตัวอย่าง
+
+เกมหา replay ในโฟลเดอร์ `MatchLogs/` เท่านั้น (ใน Editor คือ `MatchLogs/` ที่ root ของโปรเจกต์ ส่วนใน build คือ `MatchLogs/` ข้าง `ArenaRL.exe`) จึงต้องคัดลอกโฟลเดอร์ของชุดที่ต้องการไปไว้ที่นั่นก่อน
+
+1. คัดลอกโฟลเดอร์ เช่น `SampleLogs/pvai_20261218_193445` ไปเป็น `MatchLogs/pvai_20261218_193445` (ถ้ายังไม่มี `MatchLogs/` ให้สร้าง)
+2. กด Play แล้วเลือก **Replays** ในเมนู เลือกชุด แล้วเลือกแมตช์ เมนูแสดงชุดล่าสุดไม่เกิน 30 ชุด
+
+ตรวจแบบไม่เปิดภาพได้จาก build โดยเกมจะเล่นทุกแมตช์ของชุดซ้ำแล้วเทียบกับ `matches.csv`
+
+```powershell
+.\ArenaRL.exe -batchmode -nographics -replayCheck pvai_20261218_193445 -logFile check.log
+```
+
+ใน `check.log` ต้องมีบรรทัด `Replay check 'pvai_20261218_193445': 3 match the log, 0 differ, 0 cannot be replayed.`
+
+ทดสอบแล้วเมื่อ 18 ธ.ค. 2026: clone repo ใหม่จาก GitHub แล้วตรวจทั้ง 5 ชุดด้วย build กติกา v42 เล่นซ้ำตรงกับบันทึกครบทุกแมตช์ (46 จาก 46)
+
 ## รันชุด headless ซ้ำ
 
 จากโฟลเดอร์ที่มี `ArenaRL.exe` (build ด้วยเมนู **ArenaRL > Build Windows Player**)

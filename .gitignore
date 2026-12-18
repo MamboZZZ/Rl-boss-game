@@ -130,7 +130,10 @@ ArtSource/Ronin2/review/
 ArtSource/Ronin2/tools/face_r[0-9].png
 ArtSource/Ronin2/tools/face_template/
 ArtSource/Ronin2/tools/r[1-6]_*.py
-ArtSource/Ronin2/tools/review_renders_r[0-9].py
+ArtSource/Ronin2/tools/review_renders*.py
+ArtSource/Ronin2/tools/r7.py
+ArtSource/Ronin2/tools/r7_surfaces.py
+ArtSource/tools/ronin_export.py
 __pycache__/
 # Third-party CC0 animation packs (Quaternius UAL), source downloads
 ArtSource/UAL1/
