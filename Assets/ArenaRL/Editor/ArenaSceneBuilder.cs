@@ -125,35 +125,14 @@ namespace ArenaRL.EditorTools
 
             var fx = mgrGo.AddComponent<ArenaEffects>();
             fx.match = mgr; fx.rig = rig; fx.fxMaterial = fxMat; fx.dustMaterial = dustMat;
-            // Sound (D-021): Kenney CC0 packs [127], [128], subset copied to Art/Audio (see LICENSE.txt there).
-            fx.hitClips = Sounds("impactPlate_medium_");
-            fx.heavyHitClips = Sounds("impactPlate_heavy_");
-            fx.blockClips = Sounds("impactMetal_medium_");
-            fx.koClips = Sounds("impactPunch_heavy_");
-            fx.swingClips = Sounds("knifeSlice");
-            fx.dodgeClips = Sounds("cloth");
-            fx.stepClips = Sounds("footstep");
-            fx.windupClips = Sounds("impactMetal_medium_");           // played higher and quieter as the wind-up onset "tink" (proposed)
             if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings(ScenePath);
             AssetDatabase.SaveAssets();
             ForestScenery.UseForestInScene();                         // scenery (D-031): forest model, wall renderers off, fog
+            SfxSetup.UseRecordedSounds();                             // sound (D-021, D-033 addendum): recorded CC0 clips
             Debug.Log("[ArenaRL] Arena scene built at " + ScenePath);
-        }
-
-        /// All clips in Art/Audio whose file name starts with the prefix.
-        static AudioClip[] Sounds(string prefix)
-        {
-            var list = new System.Collections.Generic.List<AudioClip>();
-            foreach (var guid in AssetDatabase.FindAssets("t:AudioClip " + prefix, new[] { $"{Root}/Art/Audio" }))
-            {
-                string p = AssetDatabase.GUIDToAssetPath(guid);
-                if (Path.GetFileName(p).StartsWith(prefix)) list.Add(AssetDatabase.LoadAssetAtPath<AudioClip>(p));
-            }
-            list.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
-            return list.ToArray();
         }
 
         static Fighter MakeFighter(string name, int team, Material body, Color teamColor, Material teleMat, Material fxMat,

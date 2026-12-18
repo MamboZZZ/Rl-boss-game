@@ -1,8 +1,9 @@
-Sound effects in this folder (copied unchanged, a subset of each pack):
+Sound effects in this folder (copied unchanged, a subset of the pack):
 
-- impact*.ogg: "Impact Sounds" (1.0) by Kenney, www.kenney.nl, https://kenney.nl/assets/impact-sounds
-- knifeSlice*.ogg, cloth*.ogg, footstep*.ogg: "RPG Audio" by Kenney, www.kenney.nl, https://kenney.nl/assets/rpg-audio
+- cloth1-4.ogg: "RPG Audio" by Kenney, www.kenney.nl, https://kenney.nl/assets/rpg-audio
+  Used for the dodge, and as the quiet cloth layer of Recorded/hit_* and heavy_* (Recorded/SOURCES.txt).
 
 License: Creative Commons Zero (CC0 1.0), http://creativecommons.org/publicdomain/zero/1.0/
 "This content is free to use in personal, educational and commercial projects." Credit is not required.
-Downloaded 2026-12-01 from kenney.nl (D-021).
+Downloaded 2026-12-01 from kenney.nl (D-021). The other Kenney clips (Impact Sounds pack, footsteps, knife slices)
+were no longer used and were removed on 2026-12-18; they are in the git history.

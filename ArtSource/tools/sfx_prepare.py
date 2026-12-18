@@ -184,7 +184,7 @@ def body_set(root, out, put, kenney_dir, seed=3):
         c, csr = cloth[i % len(cloth)]; c = trim(c, csr, max_len=0.25)
         y = mix(peak(slap, 0), peak(th, 0), 0.004, sr, 0.75 if heavy else 0.5)
         y = mix(y, peak(c, 0), 0.012, sr, 0.22)
-        if heavy: y = np.tanh(1.6 * y / np.abs(y).max())           # a little grit, as the synth heavy (sfx_synth.cut)
+        if heavy: y = np.tanh(1.6 * y / np.abs(y).max())           # a little grit, as the synth heavy (sfx_synth.cut, removed 2026-12-18, in git history)
         return peak(y, -1.5 if heavy else -3)
     made = {}
     for i, (ls, p, x, sr) in enumerate(cand[:4]):

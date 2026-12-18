@@ -34,7 +34,7 @@
 
 ## บันทึกผลแมตช์
 
-ทุกแมตช์เขียนบันทึกลง `MatchLogs/<run_id>/` (ไม่อยู่ใน git) ตัวอย่างและความหมายของทุกคอลัมน์อยู่ใน [SampleLogs](SampleLogs/)
+ทุกแมตช์เขียนบันทึกลง `MatchLogs/<run_id>/` โฟลเดอร์ [MatchLogs](MatchLogs/) อยู่ใน git และเก็บทุกแมตช์ของกติกาปัจจุบัน (v42: 10 ชุด 52 แมตช์) หลัง clone เปิดดู replay ได้ทันทีจากเมนู **Replays** ความหมายของทุกคอลัมน์อยู่ใน [MatchLogs/README.md](MatchLogs/README.md)
 
 การประเมินผลรันแบบไม่มีภาพจาก Windows Player (build ด้วยเมนู **ArenaRL > Build Windows Player** ได้ไฟล์ `Builds/Arena/ArenaRL.exe`)
 
@@ -52,7 +52,7 @@
 | `Assets/ArenaRL/Scripts/RL` | ส่วนเชื่อม ML-Agents |
 | `Assets/ArenaRL/Scripts/View`, `Art`, `UI` | ภาพ เสียง กล้อง และเมนู (ใช้ตอนคนเล่นเท่านั้น ไม่มีผลกับผลแมตช์) |
 | `ArtSource/` | ต้นฉบับ Blender และสคริปต์สร้างโมเดล รอบล่าสุดคือ `Ronin2/Ronin2_r11.blend` ([R11.md](ArtSource/Ronin2/R11.md)) |
-| `SampleLogs/` | ตัวอย่างไฟล์บันทึกผลแมตช์ |
+| `MatchLogs/` | บันทึกผลแมตช์ของกติกาปัจจุบัน |
 
 ## ที่มาของภาพและเสียง
 
