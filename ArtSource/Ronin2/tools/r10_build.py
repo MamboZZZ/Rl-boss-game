@@ -1,10 +1,11 @@
 """R10 body, expression and animation pass, Blender 5.3 background.
-Load Ronin2_r8.blend, run this script, pass -- <unused output directory>.
+Load Ronin2_r8.blend, run this script, pass -- <unused output directory> [--r11].
 Creates a new fitted armature and actor in a new directory without writing the source file.
 """
 from pathlib import Path
 import sys
 import bpy
+edition="r11" if "--r11" in sys.argv else "r10"
 import json
 
 home = Path(bpy.data.filepath).parent
@@ -28,6 +29,9 @@ source.name = 'Katana_Hold'
 original = Animator(rig)
 import r10_portrait
 r10_portrait.build(out)
+if edition == "r11":
+    import r11_props
+    r11_props.edge()
 anim = Animator(rig)
 print('Wrist separation, neutral (m)',(anim.hands[1]-anim.hands[0]).length,(original.hands[1]-original.hands[0]).length)
 source.name = 'Source7_Katana_Hold'
@@ -163,6 +167,6 @@ assert all(name in acts for name in exporter.CLIPS)
 rig.animation_data.action=acts['Katana_Hold']
 bpy.context.scene.frame_set(1)
 bpy.context.view_layer.update()
-bpy.ops.wm.save_as_mainfile(filepath=str(out/'Ronin2_r10.blend'),relative_remap=True,compress=True)
+bpy.ops.wm.save_as_mainfile(filepath=str(out/f'Ronin2_{edition}.blend'),relative_remap=True,compress=True)
 (out/'animation.json').write_text(json.dumps(report,indent=1))
-print("R10 export",exporter.export(str(out/'Ronin_r10.fbx'), sample_step=.5))
+print(edition,"export",exporter.export(str(out/f'Ronin_{edition}.fbx'), sample_step=.5))

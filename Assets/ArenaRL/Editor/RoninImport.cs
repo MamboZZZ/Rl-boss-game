@@ -6,20 +6,14 @@ using UnityEngine;
 
 namespace ArenaRL.EditorTools
 {
-    /// The ronin skin: an original character built in Blender on the samurai's rig (SamuraiRig, UAL skeleton) with the same
-    /// 17 clips, exported by ArtSource/tools/ronin_export.py. The body is one skinned mesh with one material per surface
-    /// (the gi is "Armor_Gi", so it takes the team colour). Round 3 (2026-12-15): 4 body materials (Skin with the face
-    /// painted in, Armor_Gi with a neutral grey base, Ronin_Cloth, Ronin_Hair) and one atlas, Ronin_Props, for katana and
-    /// saya; FighterView splits the blade off by geometry. The r1/r2 face overlay (KN_FaceTex -> Ronin_Face.mat) is still
-    /// remapped if an export has it. Human play only; the game rules do not change.
-    ///
-    /// Shader decision 2026-12-15 (direction D): clothing uses URP Lit and the R10 portrait uses Hanae, one .mat per FBX material in
-    /// Art/Ronin/Materials, remapped onto the model, so textures can be dropped in (Art/Ronin/Textures, see SetupLit).
-    /// Until textures exist the materials keep the model's flat colours with the smoothness/metallic of SurfaceOf (proposed).
+    /// R11 female ronin, 100 joints and 24 animation clips. One skinned actor, a mounted
+    /// katana and a saya. Retain R10 surface identifiers for stable material and texture GUIDs.
+    /// The blade submesh has a separate UV layout for the hamon and combat state tint.
+    /// Rebuild the FBX with ArtSource/Ronin2/tools/r10_build.py --r11.
     public static class RoninImport
     {
         public const string Dir = "Assets/ArenaRL/Art/Ronin";
-        public const string RoninPath = Dir + "/Ronin_r10.fbx";
+        public const string RoninPath = Dir + "/Ronin_r11.fbx";
         public const string FaceTexPath = Dir + "/Ronin_Face.png";
         public const string FaceMatPath = Dir + "/Ronin_Face.mat";
         public const string MatDir = Dir + "/Materials";
@@ -83,6 +77,10 @@ namespace ArenaRL.EditorTools
                               (m.name == "R8_Mantle" || m.name == "R10_Mantle" || m.GetTexture("_MetallicGlossMap") != null);
                 if (!mapped) throw new System.InvalidOperationException($"Check texture bindings on {m.name}");
             }
+            var blade = model.GetComponentsInChildren<MeshRenderer>(true)
+                .SelectMany(r => r.sharedMaterials).FirstOrDefault(m => m && m.name == "R11_Blade");
+            if (!blade || blade.shader.name != "ArenaRL/FoldedSteel" || clips.Length != 24 || skin.bones.Length != 100)
+                throw new System.InvalidOperationException("Incorrect R11 model, animation, or blade binding");
             Debug.Log($"[RoninReview] clips={clips.Length} verts={skin.sharedMesh.vertexCount} bones={skin.bones.Length} surfaces={string.Join(",", skin.sharedMaterials.Select(m => m.name))}");
             ArenaBuild.BuildWindows();
         }
@@ -227,6 +225,17 @@ namespace ArenaRL.EditorTools
             foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { MatDir }))
             {
                 var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+                if (m.name == "R11_Blade")
+                {
+                    var steel = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/FoldedSteel.shader");
+                    if (!steel || ShaderUtil.ShaderHasError(steel)) throw new System.InvalidOperationException("Blade shader missing");
+                    m.shader = steel;
+                    m.SetColor("_BaseColor", new Color(.8f,.82f,.86f));
+                    m.SetColor("_EmissionColor",Color.black);
+                    EditorUtility.SetDirty(m);
+                    n++;
+                    continue;
+                }
                 m.shader = lit;
                 if (m.name.StartsWith("R8_") || m.name.StartsWith("R10_") || m.name == "Armor_Brocade")
                 {
@@ -297,25 +306,30 @@ namespace ArenaRL.EditorTools
                 m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
             if (surfaceName == "Ronin_Visage") m.SetFloat("_Smoothness", .28f);
-            if (surfaceName == "R10_Visage" || surfaceName == "R10_Mane" || surfaceName == "R10_Fringe" || surfaceName == "R10_Iris")
+            if (surfaceName == "R10_Visage" || surfaceName == "R10_Mane" || surfaceName == "R10_Fringe" || surfaceName == "R10_Iris" || surfaceName == "R10_Mantle")
             {
                 var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/Hanae.shader");
                 if (shader == null || ShaderUtil.ShaderHasError(shader))
                     throw new System.InvalidOperationException("Hanae surface shader is missing or has compile errors");
                 m.shader = shader;
                 bool hair = surfaceName == "R10_Mane" || surfaceName == "R10_Fringe", eye = surfaceName == "R10_Iris";
+                m.SetShaderPassEnabled("SkinProfile", surfaceName == "R10_Visage");
                 m.SetFloat("_Eyes", eye ? 1 : 0);
                 m.SetFloat("_Hair", hair ? 1 : 0);
+                bool fur = surfaceName == "R10_Mantle";
+                m.SetFloat("_Fur", fur ? 1 : 0);
+                if (fur) m.EnableKeyword("_RONIN_FUR");
+                else m.DisableKeyword("_RONIN_FUR");
                 m.DisableKeyword("_RONIN_EYES");
                 m.DisableKeyword("_RONIN_HAIR");
                 if (eye) m.EnableKeyword("_RONIN_EYES");
                 if (hair) m.EnableKeyword("_RONIN_HAIR");
-                if (surfaceName == "R10_Fringe")
+                if (surfaceName == "R10_Fringe" || fur)
                 {
                     m.SetFloat("_Cull", 0);
                     m.SetFloat("_BumpScale", .62f);
                     m.SetFloat("_AlphaClip", 1);
-                    m.SetFloat("_Cutoff", .43f);
+                    m.SetFloat("_Cutoff", fur ? .31f : .39f);
                     m.SetOverrideTag("RenderType","TransparentCutout");
                     m.EnableKeyword("_ALPHATEST_ON");
                     m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
@@ -497,8 +511,29 @@ namespace ArenaRL.EditorTools
                 string p = $"{dir}/{stem}{ext}";
                 if (!File.Exists(p)) continue;
                 var ti = (TextureImporter)AssetImporter.GetAtPath(p);
-                if (ti != null && (ti.textureType != type || (type != TextureImporterType.NormalMap && ti.sRGBTexture != srgb)))
+                // Preserve the painted sclera, eyelid and lip transitions through the close-up.
+                bool face = stem.StartsWith("R10_Visage") || stem.StartsWith("R10_Iris");
+                bool locks = stem == "R10_Fringe_BaseColor" || stem == "R10_Mantle_BaseColor";
+                if (ti && locks && (!ti.alphaIsTransparency || ti.anisoLevel != 8 || !ti.mipMapsPreserveCoverage ||
+                    ti.textureCompression != TextureImporterCompression.CompressedHQ))
                 {
+                    ti.alphaIsTransparency = true;
+                    ti.mipMapsPreserveCoverage = true;
+                    ti.alphaTestReferenceValue = stem.StartsWith("R10_Mantle") ? .31f : .39f;
+                    ti.anisoLevel = 8;
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                    ti.SaveAndReimport();
+                }
+                if (ti != null && (ti.textureType != type || (type != TextureImporterType.NormalMap && ti.sRGBTexture != srgb) ||
+                    (face && (ti.maxTextureSize != 4096 || ti.npotScale != TextureImporterNPOTScale.None ||
+                        ti.textureCompression != TextureImporterCompression.Uncompressed))))
+                {
+                    if (face)
+                    {
+                        ti.maxTextureSize = 4096;
+                        ti.npotScale = TextureImporterNPOTScale.None;
+                        ti.textureCompression = TextureImporterCompression.Uncompressed;
+                    }
                     ti.textureType = type;
                     if (type != TextureImporterType.NormalMap) ti.sRGBTexture = srgb;
                     ti.SaveAndReimport();

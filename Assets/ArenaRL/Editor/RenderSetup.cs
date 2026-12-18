@@ -1,4 +1,6 @@
 using System.IO;
+using System.Linq;
+using ArenaRL.View;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,6 +14,54 @@ namespace ArenaRL.EditorTools
     {
         const string Dir = "Assets/ArenaRL/Rendering";
         const string UrpPackage = "Packages/com.unity.render-pipelines.universal";
+
+        static void ConfigureFeatures(UniversalRendererData renderer)
+        {
+            AddFeatureOnce<ScreenSpaceAmbientOcclusion>(renderer, "SSAO");
+            var ao = renderer.rendererFeatures.OfType<ScreenSpaceAmbientOcclusion>().First();
+            var so = new SerializedObject(ao);
+            var settings = so.FindProperty("m_Settings");
+            settings.FindPropertyRelative("Intensity").floatValue = 2.15f;
+            settings.FindPropertyRelative("Radius").floatValue = .119f;
+            settings.FindPropertyRelative("DirectLightingStrength").floatValue = .43f;
+            settings.FindPropertyRelative("Falloff").floatValue = 28f;
+            settings.FindPropertyRelative("Downsample").boolValue = false;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/ForestAir.shader");
+            if (!shader || ShaderUtil.ShaderHasError(shader))
+                throw new System.InvalidOperationException("Invalid forest air shader");
+            AddFeatureOnce<ForestAir>(renderer, "Forest atmosphere");
+            var air = renderer.rendererFeatures.OfType<ForestAir>().First();
+            so = new SerializedObject(air);
+            so.FindProperty("airShader").objectReferenceValue = shader;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(ao);
+            EditorUtility.SetDirty(air);
+            EditorUtility.SetDirty(renderer);
+        }
+
+        static void ConfigureShadows(UniversalRenderPipelineAsset asset)
+        {
+            // Full resolution preserves the lip contour and avoids blurred wet reflections.
+            var serialized = new SerializedObject(asset);
+            serialized.FindProperty("m_OpaqueDownsampling").intValue = (int)Downsampling.None;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            asset.shadowDistance = 46f;
+            asset.shadowCascadeCount = 4;
+            asset.cascade4Split = new Vector3(.136f,.32f,.612f);
+            asset.mainLightShadowmapResolution = 4096;
+            asset.shadowDepthBias = .56f;
+            asset.shadowNormalBias = .47f;
+            EditorUtility.SetDirty(asset);
+        }
+
+        internal static void RefreshForest()
+        {
+            ConfigureFeatures(AssetDatabase.LoadAssetAtPath<UniversalRendererData>(Dir + "/ArenaRenderer.asset"));
+            ConfigureShadows(AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Dir + "/ArenaURP.asset"));
+            EnsureProfile();
+            AssetDatabase.SaveAssets();
+        }
 
         public static UniversalRenderPipelineAsset EnsurePipeline()
         {
@@ -27,7 +77,7 @@ namespace ArenaRL.EditorTools
             if (rd.postProcessData == null)
                 rd.postProcessData = AssetDatabase.LoadAssetAtPath<PostProcessData>(UrpPackage + "/Runtime/Data/PostProcessData.asset");
             rd.renderingMode = RenderingMode.ForwardPlus;          // no per-object light limit (torches + effects)
-            AddFeatureOnce<ScreenSpaceAmbientOcclusion>(rd, "SSAO");
+            ConfigureFeatures(rd);
             EditorUtility.SetDirty(rd);
 
             var asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(Dir + "/ArenaURP.asset");
@@ -38,9 +88,7 @@ namespace ArenaRL.EditorTools
             }
             asset.supportsHDR = true;
             asset.msaaSampleCount = 4;
-            asset.shadowDistance = 45f;
-            asset.shadowCascadeCount = 2;
-            asset.mainLightShadowmapResolution = 2048;
+            ConfigureShadows(asset);
             var so = new SerializedObject(asset);
             SetBool(so, "m_SoftShadowsSupported", true);
             SetBool(so, "m_AdditionalLightShadowsSupported", false);
@@ -57,7 +105,7 @@ namespace ArenaRL.EditorTools
             return asset;
         }
 
-        /// Post-processing: bloom (glowing swords, flames, sparks), neutral tonemapping, a little contrast and a vignette.
+        /// Post-processing: bloom (glowing swords, flames, sparks), ACES tonemapping, a little contrast and a vignette.
         /// Values are (proposed) looks, not research parameters.
         public static VolumeProfile EnsureProfile()
         {
@@ -66,13 +114,13 @@ namespace ArenaRL.EditorTools
             if (p == null) { p = ScriptableObject.CreateInstance<VolumeProfile>(); AssetDatabase.CreateAsset(p, path); }
 
             var bloom = Get<Bloom>(p);
-            bloom.threshold.Override(1.0f); bloom.intensity.Override(.53f); bloom.scatter.Override(0.65f);
+            bloom.threshold.Override(.94f); bloom.intensity.Override(.42f); bloom.scatter.Override(.73f);
             var tone = Get<Tonemapping>(p);
             tone.mode.Override(TonemappingMode.ACES);
             var color = Get<ColorAdjustments>(p);
-            color.postExposure.Override(PlayerSettings.colorSpace == ColorSpace.Linear ? .08f : .02f); color.contrast.Override(5f); color.saturation.Override(-3f);
+            color.postExposure.Override(PlayerSettings.colorSpace == ColorSpace.Linear ? .08f : .02f); color.contrast.Override(4f); color.saturation.Override(-6f);
             var vig = Get<Vignette>(p);
-            vig.intensity.Override(.22f); vig.smoothness.Override(0.45f);
+            vig.intensity.Override(.23f); vig.smoothness.Override(0.45f);
             EditorUtility.SetDirty(p);
             AssetDatabase.SaveAssets();
             return p;

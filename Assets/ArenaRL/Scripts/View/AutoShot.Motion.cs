@@ -307,6 +307,11 @@ namespace ArenaRL
         {
             if (stills)
             {
+                if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-pictureStudy") >= 0)
+                {
+                    yield return PictureStudy(match, rig);
+                    yield break;
+                }
                 if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-portraitStudy") >= 0)
                 {
                     yield return PortraitStudy(match, rig);

@@ -53,10 +53,28 @@ namespace ArenaRL
             fullMask = cam.cullingMask;
         }
 
+        [HideInInspector] public Material forestMargin;
+        [HideInInspector] public MeshFilter[] forestShapes;
+        [HideInInspector] public Material[] forestSurfaces;
+        [HideInInspector] public UnityEngine.Rendering.Universal.ScriptableRendererFeature ambientShadows;
+        ArenaPresentation presentation;
+
+        void OnDestroy()
+        {
+            presentation?.Dispose();
+            if (menu && menu.Presentation == presentation) menu.Presentation = null;
+        }
+
         void Start()
         {
             if (match != null) match.SetStarted += Configure;
             menu = match != null ? match.GetComponent<ArenaUI>() : null;
+            if (match && match.useMenu && !Application.isBatchMode &&
+                SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
+            {
+                presentation = new ArenaPresentation(forestMargin,ambientShadows,forestShapes,forestSurfaces);
+                if (menu) menu.Presentation = presentation;
+            }
         }
 
         bool PlayerMode => match.Setup != null && match.Setup.mode == GameMode.PvAI && !match.InMenu;
@@ -183,7 +201,7 @@ namespace ArenaRL
         UnityEngine.Rendering.Universal.DepthOfField portraitFocus;
         internal void PortraitDepth(float distance)
         {
-            if (distance <= 0)
+            if (distance <= 0 || ArenaPresentation.Current.lens == 0)
             {
                 if (portraitLens && portraitLens.enabled) portraitLens.enabled = false;
                 return;
@@ -196,12 +214,12 @@ namespace ArenaRL
                 portraitLens.priority = 110;
                 portraitLens.isGlobal = true;
                 portraitFocus = portraitLens.profile.Add<UnityEngine.Rendering.Universal.DepthOfField>(true);
-                portraitFocus.mode.Override(UnityEngine.Rendering.Universal.DepthOfFieldMode.Gaussian);
-                portraitFocus.highQualitySampling.Override(true);
-                portraitFocus.gaussianMaxRadius.Override(1.43f);
+                portraitFocus.mode.Override(UnityEngine.Rendering.Universal.DepthOfFieldMode.Bokeh);
+                portraitFocus.focalLength.Override(77f);
+                portraitFocus.aperture.Override(2.4f);
+                portraitFocus.bladeCount.Override(8);
             }
-            portraitFocus.gaussianStart.Override(distance + .36f);
-            portraitFocus.gaussianEnd.Override(distance + 2.05f);
+            portraitFocus.focusDistance.Override(Mathf.Max(.35f, distance - .07f));
             if (!portraitLens.enabled) portraitLens.enabled = true;
         }
 
@@ -209,7 +227,25 @@ namespace ArenaRL
         void FrameMenu()
         {
             cam.cullingMask = fullMask;
-            bool portrait = !menu || menu.ShowPortrait;
+            int preview = menu ? menu.Preview : -1;
+            if (preview == 2)
+            {
+                // A fixed repeatable view of the same fighters. No new match is started.
+                PortraitDepth(0);
+                var a = match.fighterA.RenderPosition;
+                var b = match.fighterB.RenderPosition;
+                var midpoint = (a+b)*.5f;
+                var along = (b-a).normalized;
+                if (along.sqrMagnitude < .1f) along = Vector3.forward;
+                var across = Vector3.Cross(Vector3.up,along).normalized;
+                var eye = midpoint - along*4.8f + across*6.3f + Vector3.up*1.98f;
+                var targetPoint = midpoint + Vector3.up*.28f;
+                cam.fieldOfView = 40f;
+                var right = Quaternion.LookRotation(targetPoint-eye)*Vector3.right;
+                cam.transform.SetPositionAndRotation(eye,Quaternion.LookRotation(targetPoint-eye-right*2.02f));
+                return;
+            }
+            bool portrait = preview >= 0 ? preview == 0 : !menu || menu.ShowPortrait;
             bool red = menu && menu.PreviewRed;
             var fighter = red ? match.fighterB : match.fighterA;
             if (!previewBlue) previewBlue = match.fighterA.GetComponent<FighterView>();
@@ -218,13 +254,13 @@ namespace ArenaRL
             var head = view ? view.PortraitAnchor : null;
             var focus = portrait && head ? head.position + Vector3.up * .064f :
                 fighter.RenderPosition + Vector3.up * (portrait ? .68f : .24f);
-            float sway = Mathf.Sin(overviewYaw * Mathf.Deg2Rad * 2.1f);
-            var arm = fighter.transform.rotation * Quaternion.Euler(0, (portrait ? -27f + 10f*sway : -36f + 7f*sway), 0);
+            float sway = preview >= 0 ? 0 : Mathf.Sin(overviewYaw * Mathf.Deg2Rad * 2.1f);
+            var arm = fighter.transform.rotation * Quaternion.Euler(0, (portrait ? -47.5f + 5.5f*sway : -36f + 7f*sway), 0);
             float distance = portrait ? 1.27f : 3.32f;
-            cam.fieldOfView = portrait ? 26.8f : 33f;
+            cam.fieldOfView = portrait ? 21.8f : 33f;
             float width = distance * Mathf.Tan(.5f * Mathf.Deg2Rad * cam.fieldOfView) * 2 * cam.aspect;
             var offset = arm * Vector3.right * width * Mathf.Clamp(.36f / cam.aspect, .14f, .244f);
-            var position = focus + arm * new Vector3(0, portrait ? .038f : .16f, distance);
+            var position = focus + arm * new Vector3(0, portrait ? .047f : .16f, distance);
             cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus + offset - position));
             if (view && portrait) view.PortraitLook(position);
             PortraitDepth(distance);

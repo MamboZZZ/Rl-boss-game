@@ -10,7 +10,7 @@ namespace ArenaRL.EditorTools
     /// was removed on 2026-12-14). Decoration only: the model has no colliders and nothing on the ArenaWall layer. The
     /// collision wall ring stays exactly as it was; only its renderers are switched off (the shimenawa rope in the model
     /// marks it). Model: ArtSource/tools/forest_arena.py (ArtSource/ForestArena.blend).
-    /// Colours are the model's (proposed) flat colours, read from the material names; fog and ambient are (proposed).
+    /// Preserve scene object IDs when updating the surface maps and portrait lights.
     public static class ForestScenery
     {
         public const string FbxPath = "Assets/ArenaRL/Art/Forest/Cedars.fbx";
@@ -107,22 +107,25 @@ namespace ArenaRL.EditorTools
             var rim = root.transform.Find("Sunset rim")?.GetComponent<Light>();
             if (!sun || !bounce || !rim) return;
             bool linear = PlayerSettings.colorSpace == ColorSpace.Linear;
-            RenderSettings.fogColor = new Color(.358f, .519f, .548f);
+            RenderSetup.RefreshForest();
+            ForestSurfaces.Bind(root);
+            RenderSettings.fogColor = new Color(.275f, .434f, .468f);
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = .038f;
-            RenderSettings.ambientSkyColor = new Color(.79f, .884f, .906f);
-            RenderSettings.ambientEquatorColor = new Color(.682f, .726f, .737f);
-            RenderSettings.ambientGroundColor = new Color(.491f, .439f, .421f);
-            sun.color = new Color(1f, .915f, .836f);
-            sun.intensity = linear ? 1.26f : .82f;
-            sun.shadowStrength = .39f;
-            sun.transform.rotation = Quaternion.Euler(41, -116, 0);
-            bounce.color = new Color(.83f, .938f, 1f);
-            bounce.intensity = linear ? .76f : .44f;
-            bounce.transform.rotation = Quaternion.Euler(24, 51, 0);
-            rim.color = new Color(1f, .884f, .729f);
-            rim.intensity = linear ? .79f : .41f;
-            rim.transform.rotation = Quaternion.Euler(15, 189, 0);
+            RenderSettings.fogDensity = .011f;
+            RenderSettings.ambientSkyColor = new Color(.72f, .825f, .915f);
+            RenderSettings.ambientEquatorColor = new Color(.51f, .648f, .701f);
+            RenderSettings.ambientGroundColor = new Color(.422f, .384f, .338f);
+            sun.color = new Color(1f, .875f, .715f);
+            sun.intensity = linear ? 2.71f : 1.34f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = .80f;
+            sun.transform.rotation = Quaternion.Euler(38, -134, 0);
+            bounce.color = new Color(.692f, .86f, 1f);
+            bounce.intensity = linear ? .74f : .48f;
+            bounce.transform.rotation = Quaternion.Euler(38, 53, 0);
+            rim.color = new Color(1f, .815f, .624f);
+            rim.intensity = linear ? .73f : .41f;
+            rim.transform.rotation = Quaternion.Euler(21, 163, 0);
             foreach (var light in new[] { sun, bounce, rim })
             {
                 EditorUtility.SetDirty(light);
@@ -165,7 +168,6 @@ namespace ArenaRL.EditorTools
                 fill.shadows = LightShadows.None;
             }
             ApplyPortraitLighting(scene);
-            RenderSetup.EnsureProfile();
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);

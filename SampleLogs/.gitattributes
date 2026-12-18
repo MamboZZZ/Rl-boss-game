@@ -1,0 +1,2 @@
+# Keep the logs byte for byte as the game wrote them (SHA-256 checks), no line-ending conversion.
+* -text

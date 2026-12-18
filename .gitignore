@@ -118,19 +118,19 @@ InitTestScene*.unity*
 /[Bb]uild/
 /[Bb]uilds/
 
-# Art loop intermediates (kept on disk, not in git): only the final round is committed.
+# Art loop intermediates (kept on disk for the art tools, not in git; older rounds are in the git history).
+# In git: the latest round, Ronin2_r11.blend, and Ronin2_r8.blend, which the R11 rebuild opens (ArtSource/Ronin2/R11.md).
 # The FBX and textures in use are in Assets/ArenaRL/Art/Ronin/.
 ArtSource/Ronin2/Ronin2.blend
-ArtSource/Ronin2/Ronin2_r[1-5].blend
-ArtSource/Ronin2/Ronin2_r7.blend
+ArtSource/Ronin2/Ronin2_r[1-7].blend
+ArtSource/Ronin2/Ronin2_r10.blend
 ArtSource/Ronin2/export_r*/
 ArtSource/Ronin2/textures_r*/
-ArtSource/Ronin2/review/*
-!ArtSource/Ronin2/review/r6/
-!ArtSource/Ronin2/review/r6_work/
-ArtSource/Ronin2/review/r6_work/*
-!ArtSource/Ronin2/review/r6_work/face_r5_r6.png
-!ArtSource/Ronin2/review/r6_work/hakama_r5_r6.png
+ArtSource/Ronin2/review/
+ArtSource/Ronin2/tools/face_r[0-9].png
+ArtSource/Ronin2/tools/face_template/
+ArtSource/Ronin2/tools/r[1-6]_*.py
+ArtSource/Ronin2/tools/review_renders_r[0-9].py
 __pycache__/
 # Third-party CC0 animation packs (Quaternius UAL), source downloads
 ArtSource/UAL1/

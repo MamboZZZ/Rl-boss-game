@@ -38,6 +38,7 @@ Material:
   stringTagMap: {}
   disabledShaderPasses:
   - MOTIONVECTORS
+  - SkinProfile
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
@@ -116,6 +117,7 @@ Material:
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
     - _Eyes: 0
+    - _Fur: 0
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0

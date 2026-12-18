@@ -11,7 +11,7 @@ namespace ArenaRL
     /// F1 show controls; in replays Space pause, Left / Right 5 s back / forward, R restart.
     /// Game feel (D-038, view only): a short slow motion after a knock-out ([118] III-C.2), and cooldown bars ([118] III-B.4).
     [RequireComponent(typeof(UIDocument))]
-    public class ArenaUI : MonoBehaviour
+    public partial class ArenaUI : MonoBehaviour
     {
         public MatchManager match;
         public StyleSheet styleSheet;
@@ -78,6 +78,12 @@ namespace ArenaRL
         {
             if (match == null || root == null) return;
             if (!match.useMenu) { root.style.display = DisplayStyle.None; return; }   // headless / quick tests: no UI
+
+            if (graphicsOpen)
+            {
+                if (Input.GetKeyDown(KeyCode.Escape)) CloseGraphics(false);
+                return;
+            }
 
             // A match just ended: remember when, for the knock-out slow motion and the summary.
             if (flowWasRunning && !match.Running && !match.InMenu) { endedAt = Time.unscaledTime; summaryBuilt = false; }
@@ -230,7 +236,13 @@ namespace ArenaRL
             var start = Button("START", "primary", StartSet);
             start.SetEnabled(ok);
             menuCard.Add(start);
-            menuCard.Add(Button("Replays", "ghost", () => OpenBrowser(null)));
+            var tools = new VisualElement();
+            tools.AddToClassList("menu-tools");
+            var replayButton = Button("Replays", "ghost", () => OpenBrowser(null));
+            replayButton.AddToClassList("first-tool");
+            tools.Add(replayButton);
+            tools.Add(Button("Graphics", "ghost", OpenGraphics));
+            menuCard.Add(tools);
 #if !UNITY_EDITOR
             menuCard.Add(Button("Quit", "ghost", Application.Quit));
 #endif
@@ -336,6 +348,7 @@ namespace ArenaRL
             var card = new VisualElement(); card.AddToClassList("card"); card.AddToClassList("small");
             card.Add(Text("PAUSED", "card-title"));
             card.Add(Button("Resume", "primary", () => SetPaused(false)));
+            card.Add(Button("Graphics", "ghost", OpenGraphics));
             card.Add(Button("Restart set", "ghost", () => { SetPaused(false); match.RestartSet(); }));
             card.Add(Button("Main menu", "ghost", () => { SetPaused(false); match.ShowMenu(); }));
             pauseLayer.Add(card);

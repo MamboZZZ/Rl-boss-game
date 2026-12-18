@@ -3,6 +3,12 @@ Source coordinates are in metres, transformed onto the new skull and neck. +Y fo
 """
 from r8_mesh import *
 import r10_maps
+import sys
+
+if '--r11' in sys.argv:
+    import r11_style as style
+else:
+    style=None
 
 from mathutils import Quaternion
 MANE,IRIS,FRINGE=23,24,25
@@ -65,7 +71,8 @@ def sculpt(v,globe=False):
     collar=ease(1.427,1.391,z)*ease(.103,.068,y)
     X*=1-.13*collar
     Y-=.006*collar
-    return V((X,Y,Z))
+    result=V((X,Y,Z))
+    return style.refine(v,result,globe) if style else result
 
 def uv_skin(p):
     x,y,z=p
@@ -76,6 +83,7 @@ def uv_eye(v):
 def brow_line(t,side):
     x=.012+.045*t
     z=1.54863+.00457*sin(pi*.79*t)+.0019*t-.0028*ease(.73,1,t)+side*.00064
+    if style:z=1.55245+.00174*sin(pi*.87*t)+.00041*t-.0021*ease(.80,1,t)+side*.00054
     return x,z
 def lid(t,side):
     x=.019+.027*t
@@ -143,6 +151,7 @@ def portrait():
             ring=neighbors[v.index]
             v.co=v.co.lerp(sum((coords[i] for i in ring),V((0,0,0)))/len(ring),weight)
     me.update()
+    if style:style.relax(me)
     eyes=Form()
     for label in ('L','R'):
         addmesh(eyes,f[label],lambda p:'iris_'+label.lower(),IRIS,uv_eye,True)
@@ -164,7 +173,7 @@ def portrait():
             for k,z in enumerate([min(inside)-.00023,max(inside)+.00025]):
                 y=max(.123,surface(x,z))
                 raw=(x,y,z)
-                q.append((sculpt(raw)+Y*(.00132 if k else .00042),skin(raw)))
+                q.append((sculpt(raw)+Y*((.00181 if k else .00080) if style else (.00132 if k else .00042)),skin(raw)))
             edges.append((t,q))
         assert len(edges)>25
         for k in [0,1]:
@@ -172,27 +181,29 @@ def portrait():
             def wt(p):
                 dist,j=min(((x-p).length_squared,i)for i,x in enumerate(curve))
                 return edges[j][1][k][1]
-            tails.sweep(curve,lambda t:(.00061 if k else .00015)*sin(pi*t)**.49,INK if k else STRAP,wt,6,Y,.81)
+            tails.sweep(curve,lambda t:((.00146 if style else .00061) if k else .00015)*sin(pi*t)**.49,INK if k else STRAP,wt,6,Y,.81)
             for i,(t,pair) in enumerate(edges):
                 if i%2 and not k or t<.13:continue
                 root,weight=pair[k]
-                length=(rnd(.0019,.0043) if k else rnd(.0006,.0018))*(.33+t)
+                length=((rnd(.0029,.0054) if style else rnd(.0019,.0043)) if k else (rnd(.00158,.00325) if style else rnd(.0006,.0018)))*(.33+t)
                 end=root+X*sign*t*length*.59+Y*length*.74+zaxis*length*(.75 if k else -.88)
                 mid=root+Y*length*.74+X*sign*.17*length
-                tails.sweep(bez([root,mid,end],4),[.000194,.000177,.000135,.00009,.000072]if k else [.000119,.0001,.00009,.00008,.00007],MANE,weight,4)
+                tails.sweep(bez([root,mid,end],4),([.000373,.000325,.00023,.00014,.000084]if style else [.000194,.000177,.000135,.00009,.000072])if k else ([.000261,.000231,.000179,.000105,.000063]if style else [.000119,.0001,.00009,.00008,.00007]),MANE,weight,4)
+        if style:style.lashes(tails,edges,sign)
         def brow(t,j):
             x,z=brow_line(t,sign)
-            z+=j*(.0015+.00017*sin(t*5))*ease(1,.67,t)**.49*ease(0,.09,t)**.39
+            z+=j*((.00140 if style else .0015)+.00017*sin(t*5))*ease(1,.67,t)**.49*ease(0,.09,t)**.39
             x=sign*(x+.00176*j)
             return sculpt((x,surface(x,z),z))+Y*.00046
-        tails.grid([[brow(i/32,j/3-1)for i in range(33)]for j in range(7)],MANE,'brow_'+suffix,
+        if not style:tails.grid([[brow(i/32,j/3-1)for i in range(33)]for j in range(7)],MANE,'brow_'+suffix,
                  flip=sign>0,uv=lambda u,v:(.34+v*.36,.08+.76*u))
-        for j in range(77):
+        for j in range(88 if style else 77):
             t=rnd(.021,.926); h=rnd(-1.22,.59)
             length=rnd(.048,.097)
             rise=rnd(.26,.97)+.87*ease(.46,.0,t)
             path=[brow(min(.994,t+length*v),h+rise*v)+Y*.00034 for v in (0,.33,.71,1)]
-            tails.sweep(path,[.00012,.00021,.00017,.00007],MANE,'brow_'+suffix,4,Y,.83)
+            tails.sweep(path,[.000075,.000102,.000089,.000056] if style else [.00012,.00021,.00017,.00007],MANE,'brow_'+suffix,4,Y,.83)
+    if style:style.mouth(tails)
     tails.finish('42_Lashes',False)
 def hair():
     q=Form()
@@ -228,6 +239,10 @@ def hair():
     def tether(sign):
         name='tress_'+('r' if sign>0 else 'l')
         return lambda p:between('Head',name,.83*ease(1.78,1.68,p.z))
+    if style:
+        import r11_hair
+        r11_hair.dress(Form, MANE, FRINGE, skin_radius)
+        return
     def scalp(a,t):
         # Fitted underlayer disappears below the directionally combed sections.
         h=hairline(a)-.0065*ease(.86,.12,abs(a))
@@ -543,11 +558,22 @@ def build(output):
     rng.seed(10034)
     rig.data.pose_position='REST'
     bpy.context.view_layer.update()
-    r10_maps.build(output)
+    if style:
+        style.skin_maps(output)
+        style.iris_maps(output)
+        import r11_hair
+        r11_hair.fibre(output)
+        import r11_fleece
+        r11_fleece.atlas(output)
+        r11_hair.fringe(output)
+    else:
+        r10_maps.build(output)
     wrists()
     seat_lining()
-    mantle()
+    if style:r11_fleece.tuft(Form)
+    else:mantle()
     fit(output)
+    if style:style.shoulders()
     portrait()
     collar()
     hair()

@@ -1,5 +1,19 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!114 &-2683163631002151540
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 88a8c3033c35ac04d9487b2bdbd0a7b5, type: 3}
+  m_Name: Forest atmosphere
+  m_EditorClassIdentifier: Assembly-CSharp::ArenaRL.View.ForestAir
+  m_Active: 1
+  airShader: {fileID: 4800000, guid: 73bc90ee3e344fc4d99339043f9afcad, type: 3}
 --- !u!114 &11400000
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -26,7 +40,8 @@ MonoBehaviour:
     probeVolumeBlendStatesCS: {fileID: 0}
   m_RendererFeatures:
   - {fileID: 1375456923113371080}
-  m_RendererFeatureMap: c83506bac89a1613
+  - {fileID: -2683163631002151540}
+  m_RendererFeatureMap: c83506bac89a16138c95dec3e47cc3da
   m_UseNativeRenderPass: 0
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -74,10 +89,10 @@ MonoBehaviour:
     AfterOpaque: 0
     Source: 1
     NormalSamples: 1
-    Intensity: 3
-    DirectLightingStrength: 0.25
-    Radius: 0.035
+    Intensity: 2.15
+    DirectLightingStrength: 0.43
+    Radius: 0.119
     Samples: 1
     BlurQuality: 0
-    Falloff: 100
+    Falloff: 28
     SampleCount: -1

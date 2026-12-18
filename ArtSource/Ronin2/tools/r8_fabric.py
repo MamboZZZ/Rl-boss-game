@@ -1,6 +1,6 @@
 """Deterministic fabric, edge wear, skin and fur maps. No external images."""
 from pathlib import Path
-import bpy, numpy as np, struct
+import bpy, numpy as np, struct, sys
 pi=np.pi
 rnd=np.random.default_rng(805)
 def tga(dest,field):
@@ -53,7 +53,12 @@ def make(stage,name,base,norm=None,packed=None):
         tex.image=bpy.data.images.load(str(stage/(name+'_Mask.tga')))
         tex.image.colorspace_settings.name='Non-Color';tex.image.alpha_mode='CHANNEL_PACKED';tex.image.pack()
         split=nodes.new('ShaderNodeSeparateColor');split.location=(-740,0)
-        links.new(tex.outputs['Color'],split.inputs[0]);links.new(split.outputs[0],p.inputs['Metallic'])
+        links.new(tex.outputs['Color'],split.inputs[0])
+        if name=='R10_Visage' and '--r11' in sys.argv:
+            links.new(split.outputs[0],p.inputs['Subsurface Weight'])
+            p.inputs['Subsurface Scale'].default_value=.0014
+        else:
+            links.new(split.outputs[0],p.inputs['Metallic'])
         inv=nodes.new('ShaderNodeMath');inv.operation='SUBTRACT';inv.inputs[0].default_value=1;inv.location=(-440,-95)
         links.new(tex.outputs['Alpha'],inv.inputs[1]);links.new(inv.outputs[0],p.inputs['Roughness'])
 def craft(stage):

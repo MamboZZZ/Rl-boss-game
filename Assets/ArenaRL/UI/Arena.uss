@@ -120,3 +120,19 @@
 .cdbar { height: 6px; background-color: rgba(255, 255, 255, 0.10); border-radius: 3px; overflow: hidden; }
 .cdfill { height: 100%; width: 100%; background-color: rgb(120, 126, 140); }
 .cdfill.ready { background-color: rgb(208, 171, 108); }
+
+/* Live graphics preview, in the same safe area as the main menu. */
+.card.picture { width: 672px; padding-top: 26px; padding-bottom: 22px; }
+.picture-title { font-size: 38px; -unity-font-style: bold; color: rgb(243,237,226); letter-spacing: 6px; }
+.picture-tip { margin-top: 3px; margin-bottom: 3px; font-size: 15px; letter-spacing: 1px; color: rgb(208,171,108); }
+.picture-row { flex-direction: row; margin-top: 5px; align-items: center; }
+.picture-label { width: 232px; color: rgb(219,219,218); font-size: 16px; }
+.picture-row .seg { flex-grow: 1; flex-basis: 0; }
+.picture-row .seg-btn { height: 34px; }
+.picture .section { margin-top: 15px; margin-bottom: 6px; }
+.picture-group { margin-top: 7px; min-height: 313px; }
+.picture-hint { margin-top: 10px; height: 42px; white-space: normal; font-size: 15px; color: rgb(223,195,144); }
+.picture .primary { margin-top: 12px; height: 50px; }
+.menu-tools { flex-direction: row; }
+.menu-tools .ghost { flex-grow: 1; flex-basis: 0; }
+.menu-tools .first-tool { margin-right: 8px; }

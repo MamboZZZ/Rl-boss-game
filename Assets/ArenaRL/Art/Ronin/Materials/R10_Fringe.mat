@@ -40,6 +40,7 @@ Material:
     RenderType: TransparentCutout
   disabledShaderPasses:
   - MOTIONVECTORS
+  - SkinProfile
   m_LockedProperties: 
   m_SavedProperties:
     serializedVersion: 3
@@ -111,13 +112,14 @@ Material:
     - _ClearCoatMask: 0
     - _ClearCoatSmoothness: 0
     - _Cull: 0
-    - _Cutoff: 0.43
+    - _Cutoff: 0.39
     - _DetailAlbedoMapScale: 1
     - _DetailNormalMapScale: 1
     - _DstBlend: 0
     - _DstBlendAlpha: 0
     - _EnvironmentReflections: 1
     - _Eyes: 0
+    - _Fur: 0
     - _GlossMapScale: 0
     - _Glossiness: 0
     - _GlossyReflections: 0

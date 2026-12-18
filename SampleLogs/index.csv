@@ -1,0 +1,7 @@
+run_id,match,date,mode,rules_version,brain_a,brain_b,brains,winner,winner_brain,seed,swapped,steps,hp_a,hp_b,folder
+pvai_20261217_072151,0,2026-12-17 07:22:48,pvai,v42,Player,BT,|Player|BT|,A,Player,30838,0,2775,26,0,pvai_20261217_072151
+pvai_20261217_072254,0,2026-12-17 07:23:26,pvai,v42,Player,Random,|Player|Random|,A,Player,28411,0,1524,100,0,pvai_20261217_072254
+pvai_20261218_193401,0,2026-12-18 19:34:40,pvai,v42,Player,FSM,|Player|FSM|,A,Player,28837,0,1851,46,0,pvai_20261218_193401
+pvai_20261218_193445,0,2026-12-18 19:35:42,pvai,v42,Player,BT-WR,|Player|BT-WR|,A,Player,7129,0,2738,22,0,pvai_20261218_193445
+pvai_20261218_193445,1,2026-12-18 19:36:45,pvai,v42,Player,BT-WR,|Player|BT-WR|,B,BT-WR,7129,1,2909,0,26,pvai_20261218_193445
+pvai_20261218_193445,2,2026-12-18 19:37:35,pvai,v42,Player,BT-WR,|Player|BT-WR|,A,Player,7129,0,2206,50,0,pvai_20261218_193445

@@ -33,3 +33,8 @@ ArtSource/Ronin2/textures_r5/ (same origin as rounds 3-4).
 Round 6 (2026-12-15): Ronin.fbx and Textures/ replaced by ArtSource/Ronin2/export_r6/Ronin_r6.fbx and
 ArtSource/Ronin2/textures_r6/ (same origin as rounds 3-5). The import now keeps up to 8 bone weights per vertex
 (Skin Weights Custom, min weight 0.001); no new third-party files.
+
+2026-12-18: the Arena scene uses Ronin_r11.fbx (the "Hanae" character, round 11) with the maps in Textures/ and the
+materials in Materials/. Its sources and licences are in ArtSource/Ronin2/Hanae.md (base head geometry: CC0, Blender
+Studio "Human Base Meshes") and ArtSource/Ronin2/R11.md. Ronin.fbx, Ronin_r7.fbx, Ronin_r8.fbx and Ronin_r10.fbx were
+no longer used by the scene and were removed from the project; they remain in the git history.

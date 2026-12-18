@@ -1,5 +1,7 @@
 # Hanae · Ronin 10
 
+> The live Arena scene uses [Hanae R11](R11.md). The notes below document the R10 release and the shared base mesh.
+
 Both team variants use the same adult character, fitted skeleton and animation set. The source of truth is the editable Blender file together with its construction scripts. The Windows Player uses the exported FBX, per-surface maps and the Hanae URP shader. Animation is in place. FighterView is responsible for support-foot placement, two-handed constraints, gaze, blinking, hair and garment response at runtime.
 
 ## Source and license

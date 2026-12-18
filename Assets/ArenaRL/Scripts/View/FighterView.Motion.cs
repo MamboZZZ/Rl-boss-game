@@ -103,8 +103,11 @@ namespace ArenaRL
             void Animate(Eye e, float side)
             {
                 float amount = Mathf.Clamp01(shut + .065f*tension + .02f + .017f*Mathf.Sin(offset*2.25f + side*.22f));
-                e.upper.Pose(eyeUp * (-8.44f*amount) + eyeForward * (1.93f*amount + .59f*Mathf.Sin(amount*Mathf.PI)));
-                e.lower.Pose(eyeUp * (2.04f*amount+.23f*tension) + eyeForward * (.64f*amount));
+                // The R11 opening is shallower. Follow the corneal arc so the upper
+                // lash line clears the lower lid and rolls forward as the lids meet.
+                float roll = 2.98f*amount + .67f*Mathf.Sin(amount*Mathf.PI);
+                e.upper.Pose(eyeUp * (-7.99f*amount) + eyeForward * roll);
+                e.lower.Pose(eyeUp * (1.95f*amount+.23f*tension) + eyeForward * (.57f*amount));
                 e.brow.Pose(eyeUp * (-1.47f*tension - shut*.53f + .33f*Mathf.Sin(offset*2.45f+side*.68f))
                     - eyeAcross * (side*tension*.76f));
                 e.iris.Pose(eyeAcross * (glance - side*.17f) + eyeUp*lift);
