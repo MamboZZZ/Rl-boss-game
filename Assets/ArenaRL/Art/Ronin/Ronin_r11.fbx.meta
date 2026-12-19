@@ -27,11 +27,6 @@ ModelImporter:
   - first:
       type: UnityEngine:Material
       assembly: UnityEngine.CoreModule
-      name: KN_FaceTex
-    second: {fileID: 2100000, guid: 68fcaa54073d30144b6368614c879d60, type: 2}
-  - first:
-      type: UnityEngine:Material
-      assembly: UnityEngine.CoreModule
       name: Katana_Blade
     second: {fileID: 2100000, guid: b08128b1387619640a9c2517b26b28f4, type: 2}
   - first:

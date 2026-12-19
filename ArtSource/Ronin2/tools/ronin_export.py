@@ -4,7 +4,7 @@
 # FighterView reads one SkinnedMeshRenderer and one colour per material (ArenaToon has no colour texture for the body),
 # so the parts are joined into one mesh "Ronin" and the 14-colour palette texture is turned into one material per colour.
 # Material names follow FighterView: "Armor*" = team colour (the gi), "ArmorDark*" = dark team colour (gi lining).
-# The face overlay keeps its own material (KN_FaceTex); Unity remaps it to Ronin_Face.mat (face.png, alpha cut-out).
+# The face overlay keeps its own material (KN_FaceTex). Unity no longer remaps it: Ronin_Face.mat was removed on 2026-12-19.
 import bpy, bmesh
 
 S = bpy.context.scene

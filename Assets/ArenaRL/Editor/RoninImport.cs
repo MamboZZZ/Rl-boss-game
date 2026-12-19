@@ -14,14 +14,11 @@ namespace ArenaRL.EditorTools
     {
         public const string Dir = "Assets/ArenaRL/Art/Ronin";
         public const string RoninPath = Dir + "/Ronin_r11.fbx";
-        public const string FaceTexPath = Dir + "/Ronin_Face.png";
-        public const string FaceMatPath = Dir + "/Ronin_Face.mat";
         public const string MatDir = Dir + "/Materials";
         /// Baked textures go here, named "<material>_BaseColor", "<material>_Normal", "<material>_Mask" (.png, .tga or .jpg).
         public const string TexDir = Dir + "/Textures";
         public const string OutlineMatPath = Dir + "/Ronin_HitOutline.mat";
         const string OutlineShaderPath = "Assets/ArenaRL/Art/Shaders/ArenaHitOutline.shader";
-        const string FaceSource = "KN_FaceTex";                       // the face overlay's material name in the FBX
         static readonly string[] Looping = { "Idle_swordRight", "Walking", "Run_swordRight", "Katana_Hold", "Stride", "Footwork", "Jump" };
 
         // Gi colours per team (sRGB). Blue (proposed, round 4): 345896, the maker's value so the textured gi reads as a steady
@@ -137,28 +134,7 @@ namespace ArenaRL.EditorTools
                 var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/FootContact.shader");
                 AssetDatabase.CreateAsset(new Material(shader), Dir + "/FootContact.mat");
             }
-            // face texture: drawn features on a transparent background; alpha is the cut-out mask
-            var ti = (TextureImporter)AssetImporter.GetAtPath(FaceTexPath);
-            if (ti != null)
-            {
-                ti.textureType = TextureImporterType.Default;
-                ti.sRGBTexture = true;
-                ti.alphaSource = TextureImporterAlphaSource.FromInput;
-                ti.alphaIsTransparency = true;
-                ti.wrapMode = TextureWrapMode.Clamp;
-                ti.mipmapEnabled = true;
-                ti.SaveAndReimport();
-            }
-
             var lit = Shader.Find("Universal Render Pipeline/Lit");
-            var face = AssetDatabase.LoadAssetAtPath<Material>(FaceMatPath);
-            if (face == null) { face = new Material(lit) { name = "Ronin_Face" }; AssetDatabase.CreateAsset(face, FaceMatPath); }
-            face.shader = lit;
-            face.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(FaceTexPath));
-            face.SetColor("_BaseColor", Color.white);
-            face.SetFloat("_AlphaClip", 1f);                            // cut-out: the features only; the skin shows around them
-            face.SetFloat("_Cutoff", 0.5f);
-            SetupLit(face, "Skin", null);
 
             // hit-stun cue (D-039): outline and rim, drawn by FighterView's second skinned renderer
             var outlineShader = AssetDatabase.LoadAssetAtPath<Shader>(OutlineShaderPath);
@@ -186,7 +162,6 @@ namespace ArenaRL.EditorTools
             mi.skinWeights = ModelImporterSkinWeights.Custom;
             mi.maxBonesPerVertex = 8;
             mi.minBoneWeight = 0.001f;
-            mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), FaceSource), face);
             foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { MatDir }))
             {
                 var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
@@ -205,7 +180,7 @@ namespace ArenaRL.EditorTools
             AssetDatabase.SaveAssets();
         }
 
-        /// One URP Lit .mat per FBX material (except the face overlay), made the first time a name appears, with the
+        /// One URP Lit .mat per FBX material, made the first time a name appears, with the
         /// model's own flat colour, and remapped onto the model. Existing .mat files keep their colour; the shader settings
         /// and textures are applied again every time, so this code is where the values live.
         static void EnsureLitMaterials(Shader lit)
@@ -214,7 +189,6 @@ namespace ArenaRL.EditorTools
             // Materials still embedded in the FBX = names not remapped yet (a new export can bring new ones).
             foreach (var src in AssetDatabase.LoadAllAssetsAtPath(RoninPath).OfType<Material>())
             {
-                if (src.name == FaceSource) continue;
                 string path = $"{MatDir}/{src.name}.mat";
                 if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) continue;
                 var m = new Material(lit) { name = src.name };
