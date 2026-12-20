@@ -50,6 +50,15 @@ namespace ArenaRL
         int blinkIndex;
         bool faceBound;
 
+        // An opt-in portrait capture can sample either end of the same idle expression.
+        // Negative values restore the live expression immediately.
+        float sampleBreath = -1f, sampleBlink = -1f;
+        internal void SampleFace(float opening = -1f, float eyelids = -1f)
+        {
+            sampleBreath = opening;
+            sampleBlink = eyelids;
+        }
+
         internal Transform PortraitAnchor => kHead;
         Vector3 portraitEye;
         int portraitFrame = -10;
@@ -84,11 +93,12 @@ namespace ArenaRL
                 nextBlink += 3.37f + 1.14f * Mathf.Sin(++blinkIndex * 2.31f);
             }
             if (impact) shut = Mathf.Max(shut, .78f * Mathf.Clamp01(1 - progress * 2.8f));
+            if (sampleBlink >= 0f) shut = Mathf.Clamp01(sampleBlink);
             if (dead) shut = 1;
             float offset = expressionAge + (teamColor.b > teamColor.r ? .13f : 1.9f);
             tension = Mathf.Lerp(tension, impact ? 1 : focused ? .63f : 0, 1 - Mathf.Exp(-dt * 12));
             float glance = .42f * (float)Math.Tanh(4f * Mathf.Sin(2.84f * offset)) + .22f * Mathf.Sin(offset * 5.13f);
-            float lift = .17f * Mathf.Sin(offset * 3.89f) + tension * .13f;
+            float lift = .12f * Mathf.Sin(offset * 3.89f) + tension * .13f;
             // The menu camera is a stationary observer. Turn the neck first, then the eyes.
             // Instant expiry keeps the game camera completely independent of the pose.
             if (Time.frameCount - portraitFrame <= 1 && gazeAxis != Vector3.zero)
@@ -116,9 +126,12 @@ namespace ArenaRL
             if (chin.bone)
             {
                 // Let the lower lip and jaw set on contact. Never rotate the head or move the sword.
-                float breath = .21f * Mathf.Sin(2.27f * offset);
-                float brace = .59f*tension + (impact ? .37f*shut : 0);
-                chin.Pose(eyeUp*(breath+brace) - eyeForward*(.32f*tension));
+                float air = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.39f, .99f, Mathf.Sin(offset * 1.45f - 2f)));
+                float inhale = sampleBreath >= 0f ? Mathf.Clamp01(sampleBreath) :
+                    air * (1f-.64f*tension) * (dead || impact ? 0 : 1);
+                float breath = .27f + .052f*Mathf.Sin(2.27f*offset) - 2.49f*inhale;
+                float brace = .11f*tension + (impact ? .16f*shut : 0);
+                chin.Pose(eyeUp*(breath+brace) - eyeForward*(.32f*tension+.28f*inhale));
             }
         }
 

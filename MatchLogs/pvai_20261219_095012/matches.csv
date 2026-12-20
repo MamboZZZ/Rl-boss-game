@@ -1,0 +1,2 @@
+match,seed,swapped,brain_a,brain_b,winner,winner_brain,hp_a,hp_b,steps,dmg_a,dmg_b,hits_a,hits_b,blocked_a,blocked_b,guardbreaks_a,guardbreaks_b,spawn_ax,spawn_az,spawn_bx,spawn_bz
+0,5012,0,Player,BT-WR,A,Player,30,0,2881,100,70,10,7,0,0,0,0,-3.209,2.835,-3.522,-1.902

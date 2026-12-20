@@ -152,21 +152,53 @@ take('Slip',[k(1,READY),
 import r10_contact
 r10_contact.bake(rig, anim)
 
-# Portable playback. Resolve the retained R6 body texture channels from the Unity sources and
-# pack only the actual skin and prop textures, keeping the existing packed R8 surfaces intact.
-tex = home.parents[1] / 'Assets/ArenaRL/Art/Ronin/Textures'
-for image in bpy.data.images:
-    if image.packed_file or not image.name.startswith(('Skin_', 'Ronin_Props_')):continue
-    file=tex/Path(image.filepath).name
-    if file.is_file():
-        image.filepath=str(file)
-        image.reload()
-        image.pack()
 exporter.CLIPS+=('Brace','Absorb','Flinch','Stride','Footwork','Plant','Slip')
 assert all(name in acts for name in exporter.CLIPS)
 rig.animation_data.action=acts['Katana_Hold']
 bpy.context.scene.frame_set(1)
 bpy.context.view_layer.update()
-bpy.ops.wm.save_as_mainfile(filepath=str(out/f'Ronin2_{edition}.blend'),relative_remap=True,compress=True)
+
+# Keep the fitted result self-contained. The R8 source retains the old outfits
+# and the original animation library for future edits and rebuilds.
+if edition == 'r11':
+    for ob in list(bpy.data.collections['Kenshin'].objects):
+        if ob.type == 'MESH' and (ob.hide_render or ob.name in exporter.HIDDEN):
+            mesh = ob.data
+            bpy.data.objects.remove(ob, do_unlink=True)
+            if not mesh.users:
+                bpy.data.meshes.remove(mesh)
+    for action in list(acts):
+        if action.name not in exporter.CLIPS:
+            acts.remove(action)
+    for material in list(bpy.data.materials):
+        if material.users == 0:
+            bpy.data.materials.remove(material)
+    for image in list(bpy.data.images):
+        if image.users == 0 and image.source == 'FILE':
+            bpy.data.images.remove(image)
+    for name in exporter.CLIPS:
+        acts[name].use_fake_user = True
+
+# The retained body and prop textures are shipped by the Unity project.
+tex = home.parents[1] / 'Assets/ArenaRL/Art/Ronin/Textures'
+for image in bpy.data.images:
+    if image.source != 'FILE':
+        continue
+    name = Path(image.filepath).name
+    if not image.packed_file:
+        file = tex / name
+        if file.is_file():
+            image.filepath = str(file)
+            image.reload()
+            image.pack()
+        elif edition == 'r11':
+            raise FileNotFoundError(f'{image.name} requires {file}')
+    if edition == 'r11':
+        # Keep local export paths out of the editable file.
+        image.filepath_raw = '//Textures/' + name
+        for packed in image.packed_files:
+            packed.filepath = image.filepath_raw
+
+bpy.ops.wm.save_as_mainfile(filepath=str(out/f'Ronin2_{edition}.blend'),relative_remap=edition!='r11',compress=True)
 (out/'animation.json').write_text(json.dumps(report,indent=1))
 print(edition,"export",exporter.export(str(out/f'Ronin_{edition}.fbx'), sample_step=.5))

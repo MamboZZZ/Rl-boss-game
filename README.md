@@ -32,11 +32,13 @@
 | หยุดเกม | Esc |
 | ซ่อน HUD / คำแนะนำ | H / F1 |
 
+ในเมนูหลัก ลากบนตัวละครเพื่อหมุนกล้อง เลื่อนล้อเมาส์เพื่อซูม และดับเบิลคลิกเพื่อกลับมุมเริ่มต้น กด **View outfit** เพื่อดูเกราะทั้งตัว หรือ **Portrait** เพื่อดูใบหน้า เลือกคุณภาพภาพได้ใน **Graphics**
+
 ## บันทึกผลแมตช์
 
-ทุกแมตช์เขียนบันทึกลง `MatchLogs/<run_id>/` โฟลเดอร์ [MatchLogs](MatchLogs/) อยู่ใน git และเก็บทุกแมตช์ของกติกาปัจจุบัน (v42: 10 ชุด 52 แมตช์) หลัง clone เปิดดู replay ได้ทันทีจากเมนู **Replays** ความหมายของทุกคอลัมน์อยู่ใน [MatchLogs/README.md](MatchLogs/README.md)
+เปิด **Play → Replays** ใน Editor เพื่อดู [ตัวอย่าง 10 คู่ของ v42](MatchLogs/README.md) มีผู้เล่นเจอบอต 4 คู่และบอตต่างชนิดกัน 6 คู่ คู่ละหนึ่งแมตช์ [examples.csv](MatchLogs/examples.csv) เป็นสารบัญตัวอย่าง เมื่อเปิด **Match Logs** เกมบันทึกรอบใหม่และ `index.csv` ไว้ในเครื่อง ดูวิธีทดสอบรีเพลย์และความหมายของแต่ละคอลัมน์ใน [คู่มือบันทึกผล](MatchLogs/README.md)
 
-การประเมินผลรันแบบไม่มีภาพจาก Windows Player (build ด้วยเมนู **ArenaRL > Build Windows Player** ได้ไฟล์ `Builds/Arena/ArenaRL.exe`)
+การประเมินผลรันแบบไม่มีภาพจาก Windows Player (build ด้วยเมนู **ArenaRL > Build Windows Player** ได้ไฟล์ `Builds/Arena/ArenaRL.exe`) รันคำสั่งต่อไปนี้จากโฟลเดอร์ที่มีไฟล์เกม
 
 ```powershell
 .\ArenaRL.exe -batchmode -nographics -brainA FSM -brainB BTWR -matches 40 -seed 1 -timeScale 50 -runId test_FSM_BTWR -logFile test.log
@@ -52,11 +54,12 @@
 | `Assets/ArenaRL/Scripts/RL` | ส่วนเชื่อม ML-Agents |
 | `Assets/ArenaRL/Scripts/View`, `Art`, `UI` | ภาพ เสียง กล้อง และเมนู (ใช้ตอนคนเล่นเท่านั้น ไม่มีผลกับผลแมตช์) |
 | `ArtSource/` | ต้นฉบับ Blender และสคริปต์สร้างโมเดล รอบล่าสุดคือ `Ronin2/Ronin2_r11.blend` ([R11.md](ArtSource/Ronin2/R11.md)) |
-| `MatchLogs/` | บันทึกผลแมตช์ของกติกาปัจจุบัน |
+| `MatchLogs/` | ตัวอย่างรีเพลย์ v42 จำนวน 10 คู่ |
+| `Tools/Test-ReplayExamples.ps1` | ตรวจสารบัญและจำลองตัวอย่างซ้ำจาก Windows Player |
 
 ## ที่มาของภาพและเสียง
 
-ไฟล์จากภายนอกทั้งหมดเป็น CC0 ส่วนที่เหลือทำขึ้นสำหรับโครงงานนี้ รายละเอียดอยู่ใน
+ดูที่มาของไฟล์และเงื่อนไขการใช้งานแยกตามส่วนได้จากรายการต่อไปนี้
 
 - โครงกระดูกและท่าทาง: Quaternius "Universal Animation Library" 1 และ 2 ดู [Art/Ronin/LICENSE.txt](Assets/ArenaRL/Art/Ronin/LICENSE.txt)
 - ตัวละคร R11: ศีรษะตั้งต้นจาก Blender Studio "Human Base Meshes" ดู [Hanae.md](ArtSource/Ronin2/Hanae.md) และ [R11.md](ArtSource/Ronin2/R11.md)

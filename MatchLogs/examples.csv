@@ -1,0 +1,11 @@
+run_id,match,date,mode,rules_version,brain_a,brain_b,brains,winner,winner_brain,seed,swapped,steps,hp_a,hp_b,folder
+pvai_20261219_200621,0,2026-12-19 20:07:01,pvai,v42,Player,FSM,|Player|FSM|,A,Player,11193,0,1913,30,0,pvai_20261219_200621
+pvai_20261217_072151,0,2026-12-17 07:22:48,pvai,v42,Player,BT,|Player|BT|,A,Player,30838,0,2775,26,0,pvai_20261217_072151
+pvai_20261219_095012,0,2026-12-19 09:51:11,pvai,v42,Player,BT-WR,|Player|BT-WR|,A,Player,5012,0,2881,30,0,pvai_20261219_095012
+pvai_20261217_072254,0,2026-12-17 07:23:26,pvai,v42,Player,Random,|Player|Random|,A,Player,28411,0,1524,100,0,pvai_20261217_072254
+example_v42_FSM_BT,0,2026-12-20 21:06:00,headless,v42,FSM,BT,|FSM|BT|,B,BT,1,0,682,0,74.4,example_v42_FSM_BT
+aivai_20261219_095305,0,2026-12-19 09:53:25,aivai,v42,BT-WR,FSM,|BT-WR|FSM|,A,BT-WR,14328,0,931,48,0,aivai_20261219_095305
+example_v42_FSM_Random,0,2026-12-20 21:06:06,headless,v42,FSM,Random,|FSM|Random|,A,FSM,1,0,1201,80,0,example_v42_FSM_Random
+aivai_20261219_095208,0,2026-12-19 09:52:35,aivai,v42,BT-WR,BT,|BT-WR|BT|,A,BT-WR,23052,0,1251,48,0,aivai_20261219_095208
+example_v42_BT_Random,0,2026-12-20 21:06:13,headless,v42,BT,Random,|BT|Random|,A,BT,1,0,801,100,0,example_v42_BT_Random
+aivai_20261219_095344,0,2026-12-19 09:54:03,aivai,v42,BT-WR,Random,|BT-WR|Random|,A,BT-WR,20232,0,901,90,0,aivai_20261219_095344

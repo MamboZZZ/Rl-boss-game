@@ -180,13 +180,81 @@ namespace ArenaRL
 
         // ---------- menu ----------
 
+        // UI Toolkit owns the inspection gesture. A menu control or a graphics
+        // overlay on top of this surface keeps the click, wheel and focus.
+        internal bool Inspecting { get; private set; }
+        internal Vector2 InspectionAngles { get; private set; }
+        internal float InspectionZoom { get; private set; } = 1f;
+        internal float DefaultInspectionYaw { get; set; } = -36f;
+
+        void ResetInspection()
+        {
+            Inspecting = false;
+            InspectionAngles = Vector2.zero;
+            InspectionZoom = 1f;
+        }
+
+        void Inspect(Vector2 delta, float wheel)
+        {
+            var pose = Inspecting ? InspectionAngles : new Vector2(DefaultInspectionYaw, 2.3f);
+            pose.x = Mathf.DeltaAngle(0,pose.x + delta.x*.24f);
+            pose.y = Mathf.Clamp(pose.y + delta.y*.145f, ShowPortrait ? -19f : -9f, 27f);
+            InspectionAngles = pose;
+            InspectionZoom = Mathf.Clamp(InspectionZoom * Mathf.Exp(wheel*.042f),
+                ShowPortrait ? .65f : .56f, ShowPortrait ? 1.54f : 1.12f);
+            Inspecting = true;
+        }
+
+        void AddInspectionArea()
+        {
+            var area = new VisualElement { name = "Inspect fighter" };
+            area.AddToClassList("layer");
+            menuLayer.Add(area);
+            int active = -1;
+            Vector2 last = Vector2.zero;
+            area.RegisterCallback<PointerDownEvent>(e =>
+            {
+                if (e.button != 0 || active >= 0) return;
+                if (e.clickCount >= 2) { ResetInspection(); return; }
+                active = e.pointerId;
+                last = e.position;
+                area.CapturePointer(active);
+            });
+            area.RegisterCallback<PointerMoveEvent>(e =>
+            {
+                if (active != e.pointerId || !area.HasPointerCapture(active)) return;
+                Vector2 pointer = e.position;
+                Vector2 delta = pointer - last;
+                last = pointer;
+                if (delta.sqrMagnitude > .001f) Inspect(delta,0f);
+            });
+            area.RegisterCallback<PointerUpEvent>(e =>
+            {
+                if (active != e.pointerId || e.button != 0) return;
+                area.ReleasePointer(active);
+                active = -1;
+            });
+            area.RegisterCallback<PointerCaptureOutEvent>(e =>
+            {
+                if (active == e.pointerId) active = -1;
+            });
+            area.RegisterCallback<WheelEvent>(e =>
+            {
+                if (Mathf.Abs(e.delta.y) < .001f) return;
+                Inspect(Vector2.zero,e.delta.y);
+                e.StopPropagation();
+            });
+        }
+
         void BuildMenu()
         {
             menuLayer.Clear();
+            AddInspectionArea();
             menuCard = new VisualElement(); menuCard.AddToClassList("card");
             menuLayer.Add(menuCard);
             var framing = Button(ShowPortrait ? "View outfit" : "Portrait", "ghost", () =>
             {
+                ResetInspection();
                 ShowPortrait = !ShowPortrait;
                 BuildMenu();
             });
@@ -196,6 +264,10 @@ namespace ArenaRL
             framing.style.width = 188f;
             framing.style.backgroundColor = new Color(.032f, .045f, .059f, .86f);
             menuLayer.Add(framing);
+            var guide = Text("Drag to rotate   ·   Scroll to zoom   ·   Double-click to reset", "inspection-guide");
+            menuLayer.Add(guide);
+            guide.RegisterCallback<GeometryChangedEvent>(_ =>
+                guide.style.visibility = menuLayer.resolvedStyle.width >= 1440f ? Visibility.Visible : Visibility.Hidden);
 
             menuCard.Add(Text("ARENA", "title"));
             menuCard.Add(Text("1v1 boss AI testbed: self-play RL vs hand-authored bots", "subtitle"));

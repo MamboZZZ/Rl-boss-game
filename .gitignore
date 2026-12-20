@@ -113,7 +113,33 @@ InitTestScene*.unity*
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
 
-# ArenaRL run outputs. MatchLogs/ is kept in git: it holds the match logs of the current rules (MatchLogs/README.md).
+# The game appends to index.csv. Only the documented v42 examples are versioned.
+/MatchLogs/*
+!/MatchLogs/.gitattributes
+!/MatchLogs/README.md
+!/MatchLogs/examples.csv
+!/MatchLogs/pvai_20261219_200621/
+!/MatchLogs/pvai_20261217_072151/
+!/MatchLogs/pvai_20261219_095012/
+!/MatchLogs/pvai_20261217_072254/
+!/MatchLogs/example_v42_FSM_BT/
+!/MatchLogs/aivai_20261219_095305/
+!/MatchLogs/example_v42_FSM_Random/
+!/MatchLogs/aivai_20261219_095208/
+!/MatchLogs/example_v42_BT_Random/
+!/MatchLogs/aivai_20261219_095344/
+
+# Allow only the files that constitute a complete single-match example.
+/MatchLogs/*/*
+!/MatchLogs/*/run.json
+!/MatchLogs/*/matches.csv
+!/MatchLogs/*/decisions.csv
+!/MatchLogs/*/replay.json
+!/MatchLogs/pvai_*/replay/
+/MatchLogs/*/replay/*
+!/MatchLogs/pvai_*/replay/m0000_A.bin
+
+# Local builds and their private match logs.
 /[Bb]uild/
 /[Bb]uilds/
 

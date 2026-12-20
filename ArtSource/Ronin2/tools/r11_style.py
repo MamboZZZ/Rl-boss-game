@@ -24,7 +24,7 @@ def refine(source,result,globe):
     b+=.00145*patch(.041,1.473,.025,.017)
     b-=.006*patch(.003,1.432,.023,.021)
     b-=.0028*patch(.032,1.469,.02,.019)
-    a*=1+.017*patch(.025,1.438,.019,.017)
+    a*=1+.052*patch(.030,1.438,.024,.017)
     # Refine the nose wings, bridge and tip without collapsing the nostril loops.
     a-=s*(.00079*patch(.012,1.499,.007,.010)+.00068*patch(.009,1.51,.006,.018))*ease(0,.008,d)
     b-=.0017*patch(.000,1.501,.017,.013)+.0018*patch(.004,1.517,.011,.016)
@@ -46,13 +46,13 @@ def refine(source,result,globe):
     c-=.00192*patch(.004,1.503,.017,.013)
     c-=.00046*patch(.010,1.498,.011,.009)
     # A defined lip bow, lip roll, relaxed corners and little asymmetries.
-    a+=s*.00368*patch(.019,1.467,.010,.011)*ease(.002,.011,d)
-    b+=.00259*patch(.007,1.461,.014,.0056)+.00155*patch(.008,1.470,.014,.006)
+    a+=s*.00354*patch(.019,1.467,.010,.011)*ease(.002,.011,d)
+    b+=.00243*patch(.007,1.461,.014,.0056)+.00155*patch(.008,1.470,.014,.006)
     b-=.0006*patch(.004,1.452,.014,.004)
     b-=.0088*patch(.000,1.469,.035,.021)
     c+=.0013*patch(.008,1.467,.021,.014)
     c+=.0017*patch(.0,1.47,.007,.006)-.00025*patch(.0,1.458,.019,.005)
-    c-=.00021*patch(.021,1.465,.009,.008)-s*.00039*patch(.014,1.488,.029,.019)
+    c-=.00037*patch(.021,1.465,.009,.008)-s*.00039*patch(.014,1.488,.029,.019)
     c-=.00056*patch(0,1.476,.007,.005)
     # Roll the inner lip margins together at rest. A recessed cavity follows jaw motion.
     c-=.00092*tanh((z-1.46683)/.00051)*patch(.008,1.4668,.017,.00281)
@@ -63,36 +63,26 @@ def refine(source,result,globe):
     b+=.00252*patch(.019,1.439,.018,.019)
     c+=.00095*patch(.034,1.440,.018,.014)
     a+=s*.00185*patch(.04,1.451,.019,.014)
-    b-=.00018*patch(.014,1.435,.021,.017)
+    b-=.00038*patch(.014,1.435,.021,.017)
+    # A small medial ridge separates the nasal bridge from the tear trough.
+    b+=.00138*patch(.003,1.521,.007,.015)-.00157*patch(.012,1.515,.006,.016)
     # Both eyeballs, sculpted lids and lash roots share the same local deformation.
     # Leave blink stroke length invariant about the lid midline.
     w=ease(.011,.023,d)*ease(.060,.047,d)*ease(1.512,1.525,z)*ease(1.559,1.544,z)*ease(.084,.114,y)
     a+=s*(d-.0334)*(.21 if globe else .258)*w
-    c+=(-.074*(d-.033)-.00084)*w
+    c+=(-.038*(d-.033)-.00094)*w
     b+=.00012*w
     # Carry the lid edge over the upper cornea. Eyes maintain room to rotate.
     if not globe:
-        c-=.00033*patch(.032,1.540,.014,.0045)
+        c-=.00015*patch(.032,1.540,.014,.0045)
         b+=.0007*patch(.034,1.540,.015,.0043)
-        c+=.00091*patch(.033,1.529,.016,.0031)
+        c+=.00064*patch(.033,1.529,.016,.0031)
         c+=.00062*patch(.031,1.523,.018,.0046)
         b-=.00128*patch(.037,1.549,.022,.008)
-        b+=.00267*patch(.031,1.524,.018,.006)
+        b+=.00195*patch(.031,1.524,.018,.006)
         c+=.00060*patch(.036,1.553,.02,.01)
         b+=.00113*patch(.022,1.536,.011,.015)
     return V((a,b,c))
-
-def mouth(tails):
-    from r8_mesh import FACE
-    rows=[]
-    for h in (-.0048,0,.0048):
-        row=[]
-        for i in range(33):
-            x=-.024+i*.0015
-            row.append(V((x,.0950-.0124*(x/.024)**2-abs(h)*.17,1.6588+h+.00068*(x/.021)**2)))
-        rows.append(row)
-    tails.grid(rows,FACE,{'Head':.60,'chin':.40},flip=True,
-               uv=lambda u,v:(.005+.003*u,.01+.006*v))
 
 def skin_maps(stage):
     # Red is a local scattering/thickness weight, green is cavity occlusion, blue is a lip mask.
@@ -111,19 +101,20 @@ def skin_maps(stage):
     freckle=field(h,w,2.27)
     speckle=field(h,w,5.6)
     cloud=field(h,w,21)
-    skin=rgb((230,184,165),.996+.0056*pore+.0061*freckle+.009*cloud+.006*speckle)
+    skin=rgb((230,184,165),.996+.0056*pore+.0083*freckle+.008*cloud+.0075*speckle)
     # Pink in the cheeks, the rim of the ear and the nose, cool tints around the orbit.
     for tint,f in [
-        ((-42,-49,-43),spot(33,1537,23,10)),((-10,-9,-7),spot(38,1527,22,9)),
-        ((9,-19,-9),spot(41,1515,27,16)),((12,-9,-2),spot(39,1510,28,13)),
+        ((-22,-30,-28),spot(33,1537,22,10)),((-10,-9,-7),spot(38,1527,22,9)),
+        ((13,-17,-6),spot(45,1517,24,15)),((12,-8,-2),spot(50,1510,22,15)),
         ((-18,-21,-13),spot(56,1535,16,16)),((4,6,7),spot(31,1518,23,8)),
-        ((16,16,20),spot(0,1518,8,21)),((10,-10,-1),spot(0,1504,18,10)),
-        ((-17,-17,-10),spot(11,1492,8,8)),((-8,-13,-11),spot(0,1487,11,7)),
+        ((16,18,20),spot(0,1518,6,21)),((10,-10,-1),spot(0,1504,18,10)),
+        ((-14,-10,-5),spot(11,1492,8,8)),
+        ((-19,-24,-20),spot(10,1509,4.9,16)),((10,-27,-13),spot(60,1511,6.8,17)),((-8,-13,-11),spot(0,1487,11,7)),
         ((-18,-20,-17),spot(5,1481,6.0,6.9)),((-7,-10,-9),spot(23,1466,8,5)),
         ((-13,-10,-9),spot(0,1452,15,5)),((15,12,8),spot(0,1435,17,11)),
         ((6,1,4),spot(59,1484,23,26)),((-29,-28,-26),fade(1428,1373,z)),
-        ((15,18,22),spot(31,1457,30,22)),((-7,-12,-9),spot(39,1516,23,14)),
-        ((-8,-12,-6),spot(4,1484,9,9)),((-19,-17,-15),spot(20,1534,6,9)),
+        ((15,18,22),spot(31,1457,30,22)),((-5,-6,-7),spot(46,1518,19,12)),
+        ((-8,-12,-6),spot(4,1484,9,9)),((-17,-15,-12),spot(20,1534,6,9)),
         ((8,7,7),spot(11,1563,38,18)),((-25,-25,-21),fade(1577,1613,z))]:
         skin+=rgb(tint,f)
     # Layered pigment: crease, diffuse shadow, waterline and a small eyelid highlight.
@@ -133,12 +124,12 @@ def skin_maps(stage):
     lo=hline-2.58*sat(np.sin(pi*t))**.74
     hi=hline+7.6*sat(np.sin(pi*t))**.76
     def line(z0,k):return np.exp(-((z-z0)/k)**2)*inner
-    skin-=rgb((43,42,38),line(hi+2.5,4.14))
-    skin-=rgb((27,30,26),line(hi+2.25,1.5))
-    skin-=rgb((58,48,44),line(hi-.4,1.77))
+    skin-=rgb((31,32,30),line(hi+2.5,4.14))
+    skin-=rgb((22,27,25),line(hi+3.55,1.3))
+    skin-=rgb((43,39,32),line(hi-.4,1.39))
     skin-=rgb((39,33,26),line(lo-.27,1.41))
-    skin+=rgb((4,4,5),line(lo-2.5,1.56))
-    skin-=rgb((2,3,2),line(lo-5.4,2.31))
+    skin+=rgb((10,10,9),line(lo-2.7,1.36))
+    skin-=rgb((9,9,7),line(lo-5.25,1.71))
     skin-=rgb((19,23,20),spot(43,1535,11,8))
     skin+=rgb((-8,-3,-3),spot(18,1534,4,4))
     skin+=rgb((16,14,14),spot(23,1492,19,10))
@@ -151,7 +142,7 @@ def skin_maps(stage):
     thick=2.11+.28*np.sin(4.1*browT)-.72*fade(.71,1,browT)
     tint=face*fade(11,19,dx)*fade(60,50,dx)
     coverage=tint*np.exp(-((z-arch-.16*cloud)/thick)**2)
-    skin-=rgb((63,50,43),coverage*(.88+.08*speckle))
+    skin-=rgb((50,39,35),coverage*(.88+.08*speckle))
     skin-=rgb((23,19,17),tint*np.exp(-((z-arch)/3.2)**2))
     skin-=rgb((19,15,13),spot(34,1552,28,8))
     skin-=rgb((24,18,16),spot(8,1493,4.5,2.3))
@@ -162,30 +153,37 @@ def skin_maps(stage):
     top=7.98+1.36*np.exp(-((dx-6)/5.6)**2)
     under=9.29
     height=(z-seam)/np.maximum(.85,np.where(z>seam,top,under)*(1-q**1.89))
-    lip=fade(1.81,.33,np.abs(height))*fade(27.9,17.9,dx)*face
+    lip=fade(1.794,.34,np.abs(height))*fade(27.9,17.9,dx)*face
     ridge=np.cos(3.1*signed+.91*height+.34*cloud)
-    pigment=rgb((167,79,87),1+.013*fade(.22,-.36,height)-.025*fade(.05,.87,height)+.013*ridge+.012*freckle)
+    pigment=rgb((172,84,92),1+.014*fade(.22,-.36,height)-.025*fade(.05,.87,height)+.013*ridge+.012*freckle)
     pigment-=rgb((4,3,3),fade(.39,.0,np.abs(height)))
-    skin-=rgb((54,52,49),spot(21,1466,6.76,3.53))
+    skin-=rgb((45,41,37),spot(24,1465,5.23,2.89))
     skin=skin*(1-lip[...,None])+pigment*lip[...,None]
     hairline=np.interp(np.abs(a),[0,.35,.65,.91,1.14,1.38,1.65,2.4,3.15],[1589,1591,1583,1575,1569,1553,1519,1464,1450])
     roots=fade(-11.,6.,z-hairline+1.3*np.sin(8.1*a)+1.9*freckle)
-    skin-=rgb((54,49,42),roots)
+    skin-=rgb((47,44,39),roots)
     skin-=rgb((27,22,19),sat((freckle+.29*cloud-1.87)*1.4)*spot(35,1510,26,10))
     gloss=.283+.137*spot(0,1511,9,28)+.050*spot(40,1518,16,8)+.288*lip+.016*speckle+.008*pore
-    bump=.022*pore+.009*freckle+.001*cloud+.010*lip*ridge
+    bump=.022*pore+.009*freckle+.001*cloud+.020*lip*ridge
     coverage=.54+.18*spot(43,1511,18,10)+.37*spot(0,1501,14,10)
-    ao=1-.31*spot(32,1536,21,12)-.14*spot(0,1492,12,6)-.24*fade(1424,1391,z)-.21*roots
+    ao=1-.244*spot(32,1536,22,12)-.14*spot(0,1492,12,6)-.24*fade(1424,1391,z)-.21*roots
     ao-=.18*spot(7,1495,4.9,3.3)+.09*spot(2,1490,5,3)
     ao-=.041*spot(6.56,1498.4,3.19,3.52)
     ao-=.031*np.exp(-((z-seam)/1.9)**2)*face*fade(24,18,dx)
     # Unused corner of the atlas underneath the nape. The mouth recess
     # has a muted vermilion tone, so light between the lips is never black.
     inside=(x<w*.011)&(y<h*.02)
-    skin[inside]=[166,84,87]
+    skin[inside]=[83,35,39]
     ao[inside]=.97
     gloss[inside]=.08
     coverage[inside]=.13
+    enamel=(x>w*.014)&(x<w*.041)&(y<h*.019)
+    u=(x[enamel]/w-.028)/.008
+    shade=np.maximum(.45,.961-.112*u*u-.073*np.abs(u)**6)
+    skin[enamel]=shade[:,None]*[239,225,201]
+    coverage[enamel]=.04
+    ao[enamel]=.91
+    gloss[enamel]=.18
     packed=mask(coverage,ao,gloss)
     packed[:,:,2]=lip*255
     assert np.isfinite(skin).all() and np.isfinite(packed).all()
@@ -194,17 +192,17 @@ def skin_maps(stage):
 def iris_maps(stage):
     w=h=768
     y,x=grid(h,w)
-    u=(x/(w-1)-.5)*.02952-.00109
-    v=(y/(h-1)-.5)*.02722-.00054
+    u=(x/(w-1)-.5)*.02952-.00035
+    v=(y/(h-1)-.5)*.02722-.00103
     r=np.hypot(u,v);t=np.arctan2(v,u)
     shade=1-.58*fade(-.001,.0045,v)-.26*fade(.005,.012,np.abs(u))-.20*fade(-.003,-.009,v)
-    white=rgb((185,153,147),shade)
+    white=rgb((196,169,166),shade)
     ray=np.cos(t*115+np.sin(t*26)*1.72+r*1040)*.075+np.sin(t*63-r*1630)*.084+.078*field(h,w,5.1)
     crypt=np.sin(t*25+np.sin(t*44)*.92+r*383)
     ring=np.exp(-((r-.00443-.00031*crypt)/.00143)**2)
     limbus=fade(.00366,.00517,r)
-    pupil=fade(.00233,.00198,r)
-    iris=rgb((97,116,84),.86+ray+.22*ring+.20*fade(.003,-.005,v)-.49*limbus-.38*fade(-.002,.004,v))
+    pupil=fade(.00223,.00184,r)
+    iris=rgb((101,126,90),.88+1.19*ray+.27*ring+.21*fade(.003,-.005,v)-.56*limbus-.36*fade(-.002,.004,v))
     iris+=rgb((20,14,7),np.exp(-((r-.0034-.00035*crypt)/.00078)**2))
     iris=iris*(1-pupil[...,None])+rgb((32,27,28),pupil)
     k=fade(.00527,.00461,r)[...,None]
@@ -271,6 +269,38 @@ def relax(mesh):
     mesh.uv_layers.active_index=0
     mesh.update()
 
+def fit_head(rig):
+    """Fit the crown, eyes and jaw together. Leave support, hand and weapon bones alone."""
+    import bpy
+    factor=.947
+    pivot=rig.matrix_world@rig.data.bones['Head'].head_local
+    def scaled(p):
+        return pivot+(p-pivot)*factor
+    for part in ('40_Face','41_Eyes','42_Lashes','43_Hair','44_Bindings','46_Fringe'):
+        mesh=bpy.data.objects['R10_'+part].data
+        for vertex in mesh.vertices:
+            p=vertex.co
+            if part=='40_Face':
+                # The neck tapers between jaw and wrap. Keep its lower edge buried.
+                p.x*=1-.027*ease(1.552,1.58,p.z)*ease(1.632,1.598,p.z)
+                p[:]=p.lerp(scaled(p),ease(1.526,1.59,p.z))
+            else:
+                p[:]=scaled(p)
+        mesh.update()
+    bpy.context.view_layer.objects.active=rig
+    rig.select_set(True)
+    bpy.ops.object.mode_set(mode='EDIT')
+    to_world=rig.matrix_world
+    to_rest=to_world.inverted()
+    for b in rig.data.edit_bones:
+        if b.name=='chin' or b.name.startswith(('iris_','lidU_','lidD_','brow_','tress_')):
+            head,tail,roll=b.head.copy(),b.tail.copy(),b.roll
+            b.head=to_rest@scaled(to_world@head)
+            b.tail=to_rest@scaled(to_world@tail)
+            b.roll=roll
+    bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.context.view_layer.update()
+
 def shoulders():
     # Leave room for the hanging locks and open the corner between ear and pelt.
     import bpy
@@ -294,12 +324,13 @@ def lashes(mesh,edges,side):
         for k in (0,1):
             if i%(2 if k else 3):continue
             root,weight=pair[k]
-            root=root+Y*.00042+X*rand.uniform(-.00022,.00022)
+            jitter=.00022 if k else .00034
+            root=root+Y*.00042+X*rand.uniform(-jitter,jitter)
             fan=(u-.16)*.77+rand.uniform(-.154,.154)
-            length=(rand.uniform(.0038,.00567) if k else rand.uniform(.00230,.00356))*(.56+fan)
-            for t in (-.25,.18) if k else ((-.082,.13) if i%4 else (.0,)):
+            length=(rand.uniform(.00389,.00591) if k else rand.uniform(.00191,.00318))*(.56+fan)
+            for t in (-.25,.18) if k else ((-.123,.19) if i%4 else (.0,)):
                 drift=side*(fan+t)*length
                 middle=root+X*drift*.19+Y*length*.76+zaxis*length*(.07 if k else -.28)
                 tip=root+X*drift+Y*length*.99+zaxis*length*(rand.uniform(.46,.74) if k else rand.uniform(-1.17,-.88))
-                r=(.000308 if k else .000241)*(.69+u*.63)
+                r=(.000315 if k else .000198)*(.69+u*.63)
                 mesh.sweep(bez([root,middle,tip],5),lambda a:r*(1.0-.94*a**1.7),INK,weight,4,X,.65)

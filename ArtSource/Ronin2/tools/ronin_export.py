@@ -1,10 +1,8 @@
-# Ronin export for Unity. Run inside KenshinPractice.blend (the ronin character on the SamuraiRig, same 17 clips as
-# samurai_export.CLIPS), then revert the file: this script applies modifiers, joins meshes and deletes actions.
-#   exec(open(r"D:\Unity\Rl boss game\ArtSource\tools\ronin_export.py").read()); export(r"...\Ronin.fbx")
-# FighterView reads one SkinnedMeshRenderer and one colour per material (ArenaToon has no colour texture for the body),
-# so the parts are joined into one mesh "Ronin" and the 14-colour palette texture is turned into one material per colour.
-# Material names follow FighterView: "Armor*" = team colour (the gi), "ArmorDark*" = dark team colour (gi lining).
-# The face overlay keeps its own material (KN_FaceTex). Unity no longer remaps it: Ronin_Face.mat was removed on 2026-12-19.
+"""Export the equipped ronin on SamuraiRig. Called by r10_build.py for R11.
+The builder starts with Ronin2_r8.blend, saves the editable result, then calls
+export on the in-memory scene. Only visible equipment and the fitted face are
+joined. The palette order stays compatible with the packed base-body material.
+"""
 import bpy, bmesh
 
 S = bpy.context.scene
@@ -14,11 +12,10 @@ CLIPS = ("Idle_swordRight", "Katana_Hold", "Walking", "Run_swordRight", "Katana_
          "Katana_Block", "Katana_Stagger")
 PAL = {'gi': '8e1f26', 'gi_in': '360608', 'hair': '141519', 'hakama': '434a5a', 'hakama_dk': '2c313d',
        'white': 'e6e4de', 'tabi': 'dcd8cc', 'wood': '4a3426', 'black': '1c100d', 'steel': 'c9ccd2',
-       'gold': 'b08a3c', 'cord': '5a2ea0', 'tasuki': 'd9b25f', 'tie': 'e2e2de'}   # kn_lib.PAL, same order as the texture
+       'gold': 'b08a3c', 'cord': '5a2ea0', 'tasuki': 'd9b25f', 'tie': 'e2e2de'}
 KEYS = list(PAL)
 NAMES = {'gi': 'Armor_Gi', 'gi_in': 'ArmorDark_GiLining'}
-HIDDEN = {"KN_13_Face", "KN_13_Nose", "KN_04_Juban"}      # replaced by the drawn face / not shown
-FACE_LIFT = 0.0012                                      # extra lift of the face overlay off the skin (m), against z-fighting
+HIDDEN = {"KN_13_Face", "KN_13_Nose", "KN_13_FaceTex", "KN_04_Juban"}
 
 
 def srgb(h):
@@ -92,9 +89,6 @@ def build():
         if o.data.users > 1:
             o.data = o.data.copy()
         apply_mods(o)
-    face = bpy.data.objects['KN_13_FaceTex']
-    for v in face.data.vertices:
-        v.co += v.normal * FACE_LIFT
     base = bpy.data.objects['KN_00_Base']
     for o in bpy.context.view_layer.objects:
         o.select_set(False)

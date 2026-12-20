@@ -1,0 +1,12 @@
+{
+    "run_id": "example_v42_FSM_BT",
+    "created": "2026-12-20 21:05:59",
+    "mode": "headless",
+    "rules_version": "v42",
+    "build_commit": "4950bf7",
+    "unity_version": "6000.3.29f1",
+    "brain_a": "FSM",
+    "brain_b": "BT",
+    "seed": 1,
+    "matches_planned": 1
+}

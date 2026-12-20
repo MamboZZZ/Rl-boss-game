@@ -19,7 +19,7 @@ def fibre(stage):
     p=x+1.72*np.sin(v*4.2+u*27)+.4*group+.15*hair
     line=np.sin(p*1.65+.31*grain)+.39*np.cos(p*2.65)
     glint=sat(.26+.5*hair+.13*frost)
-    dye=rgb((65,61,66),.904+.096*line+.113*hair+.071*group+.076*frost+.023*grain)
+    dye=rgb((62,59,63),.945+.138*line+.148*hair+.075*group+.074*frost+.023*grain)
     dye+=rgb((18,17,17),glint)
     dye-=rgb((6,6,6),fade(.36,0.,v))
     make(stage,'R10_Mane',dye,normal(.027*line+.021*hair+.016*group,1.19),mask(0,.98+0*v,.309+.053*group+.12*glint))
@@ -40,7 +40,7 @@ def fringe(stage):
     edge=fade(.491,.433,np.abs(a))
     alpha=fade(0,.065,t)*edge*fade(0,.038,end-t)
     alpha*=sat(.92-.61*fade(.19,.483,np.abs(p))+.165*clump+.255*pattern+.141*split+.031*grain)
-    color=rgb((65,60,66),.934+.116*split+.157*clump+.183*pattern+.052*grain+.022*dust+.025*t)
+    color=rgb((65,60,66),.985+.103*split+.129*clump+.152*pattern+.052*grain+.022*dust+.025*t)
     make(stage,'R10_Fringe',np.dstack([color,255*alpha]),normal(.025*pattern+.023*clump+.009*grain,1.1),mask(0,.91+0*t,.289+.042*clump+.12*pattern))
 
 def dress(form, mane, cards, surface):
@@ -122,8 +122,8 @@ def dress(form, mane, cards, surface):
         loc.z+=.008*tuck*sin(15*a)
         return loc
     q.loft([[shell(TAU*(i/112-.5),t/21)for i in range(112)]for t in range(22)],mane,'Head',flip=True)
-    knot=at((0,-131,1706))
-    part=at((-15,37,1854))
+    knot=at((0,-143,1673))
+    part=at((-17,37,1854))
 
     # Long parallel sections blend the crown into the nape. An oblique part leaves the brow exposed.
     for side in (-1,1):
@@ -135,8 +135,8 @@ def dress(form, mane, cards, surface):
             root+=lateral*rnd(.0005,.006)
             u=V((sin(a)*side,cos(a),0))
             hi=at((side*(88-55*t),98-217*t,1868+9*sin(4.3*t)))+u*.008
-            cheek=at((side*(119-96*t*t),42-195*t,1741+32*t))
-            tuck=at((side*(93-78*t),-114-18*t,1673+49*t))
+            cheek=at((side*(124-99*t*t),42-203*t,1731+38*t))
+            tuck=at((side*(98-82*t),-126-17*t,1658+32*t))
             end=knot+(u+zaxis*t)*.024
             nodes=[root,hi,cheek,tuck,end]
             axis=(Y*(1-t)+X*side*t).normalized()
@@ -145,17 +145,17 @@ def dress(form, mane, cards, surface):
         for j in range(6):
             t=j/5
             nodes=guides((-14,60-52*t,1849+6*t),(side*76,105-45*t,1852),
-                          (side*(105+5*t),53-43*t,1760),(side*94,-53,1683),(side*13,-135,1697))
+                          (side*(105+5*t),53-43*t,1760),(side*93,-70,1676),(side*12,-149,1665))
             lock(nodes,.014,Y,turn=-side*.63,fan=2,loose=1,near=lateral)
 
     # Three sweeps split at centre-left. All tips sit in front of the brow and orbit.
     bangs=[
-        [(-14,21,1859),(-22,92,1854),(-15,114,1787),(6,112,1753),(2,105,1733),5.8],
-        [(-14,26,1860),(-15,97,1857),(14,114,1792),(26,105,1753),(16,102,1730),10.49],
-        [(-4,24,1857),(38,91,1849),(42,113,1775),(39,102,1751),(29,93,1731),13.72],
-        [(0,33,1859),(65,76,1857),(78,92,1774),(74,72,1734),(72,63,1694),18],
-        [(-8,46,1859),(-15,102,1839),(-41,111,1765),(-87,89,1725),(-47,86,1696),9.38],
-        [(-11,36,1860),(-25,104,1848),(-58,106,1776),(-95,73,1719),(-54,81,1680),10.91],
+        [(-14,21,1859),(-22,92,1854),(-12,114,1787),(-6,111,1754),(0,105,1731),6.24],
+        [(-14,26,1860),(-15,97,1857),(0,114,1792),(3,107,1754),(12,105,1728),11.6],
+        [(-4,24,1857),(30,92,1853),(42,114,1777),(39,102,1745),(26,99,1730),11.4],
+        [(0,33,1859),(65,76,1857),(68,97,1777),(85,75,1720),(48,75,1700),10.32],
+        [(-8,46,1859),(-15,102,1839),(-41,111,1765),(-83,87,1723),(-47,82,1696),9.38],
+        [(-11,36,1860),(-25,104,1848),(-58,106,1776),(-94,72,1719),(-53,78,1678),10.91],
         [(-11,19,1859),(-57,97,1859),(-81,94,1782),(-93,57,1718),(-64,63,1667),11.1],
         [(-8,29,1859),(-71,86,1855),(-78,90,1793),(-95,38,1725),(-82,46,1674),15.3]]
     for i,section in enumerate(bangs):
@@ -163,16 +163,52 @@ def dress(form, mane, cards, surface):
         direction=1 if path[-1].x>0 else -1
         axis=(X-direction*Y*.13).normalized()
         lock(path,section[-1]*.001,axis,turn=-direction*.22,fan=5,bulk=.23,loose=2,framed=i>=4)
+    # The far temple turns towards the cheek. The fringe clears both eyes.
+    state=rng.getstate()
+    # Fill the upper part with opposing sweeps. Only the ends open into a split.
+    curtain=[
+        [(-15,39,1858),(12,97,1856),(20,114,1813),(23,110,1777),(14,105,1746),10.2],
+        [(-13,48,1858),(1,102,1852),(14,115,1791),(13,114,1752),(14,102,1729),7.6],
+        [(-9,32,1860),(50,89,1855),(55,107,1783),(54,103,1740),(36,92,1730),12.7],
+        [(-6,47,1856),(52,95,1851),(64,100,1787),(67,84,1741),(54,80,1716),9.4]]
+    for section in curtain:
+        lock(guides(*section[:-1]),section[-1]*.001,X,turn=-.4,fan=5,bulk=.21,loose=1)
+    for j in range(10):
+        t=j/9
+        path=guides((-12,35,1857),(24+11*t,104,1840),(38+20*t,113,1781),
+                    (34+20*t,105,1747),(25+16*t,101,1727+rnd(-1,7)))
+        card(path,X,.00436,twist=-.17)
+    # Overlap the roots behind the parted bang without joining the free tips.
+    for j in range(5):
+        t=j/4
+        knots=guides((-7,53,1853),(7,105,1825),(17+5*t,108,1785),
+                     (19+5*t,108,1754),(15+6*t,103,1731+6*t))
+        card(knots,X,.00316,twist=.18-.13*t)
+        if j in (1,3):
+            sweep(knots,.00043,X,b=.38,n=18,width=5,start=.67)
+    # Keep air between the short wisps across the cheek even at the front angle.
+    for j in range(3):
+        t=j/2
+        path=guides((74+7*t,68,1788),(82+9*t,71,1737),(80+8*t,70,1711-11*t),
+                    (62+4*t,79,1700-16*t),(46+5*t,85-2*t,1697-15*t))
+        card(path,X,.00174,twist=.19-.5*t)
+        sweep(path,.00044 if j%2 else .00026,X,b=.44,n=18,width=5,start=.7)
+    for j in range(7):
+        t=j/6
+        path=guides((78,66,1778),(81+9*t,68,1736),(76+6*t,74,1713-22*t),
+                    (48+rnd(-7,8),85-3*t,1701-21*t+rnd(-4,4)))
+        sweep(path,rnd(.00013,.00029),X,b=.73,n=17,width=4,start=.63)
+    rng.setstate(state)
     for offset in (-.003,.002,.006):
         # Fine, curved shoots at the natural part. Root and tip have independent tangents.
         points=guides((-14,31,1858),(-15,104,1833),(-35,110,1778),(-90,88,1727),(-48,85,1698))
         card([p+X*offset for p in points],X,.004,'Head',twist=.39)
     # Scalp transition. Keep the opening narrow around the top of the forehead.
     for i in range(7):
-        path=guides((-13,37,1855),(-15,87,1841),(-15,112,1799),(10,112,1763),(1,105,1732))
+        path=guides((-13,37,1855),(-15,87,1841),(-15,112,1799),(-4,112,1763),(1,105,1731))
         card([p+X*(i-3)*.0012 for p in path],X,.0031,'Head',twist=-.32)
     for i in range(8):
-        path=guides((-14,35,1856),(-17,99,1840),(0,115,1787),(16,112,1758),(11,104,1734))
+        path=guides((-14,35,1856),(-17,99,1840),(-10,115,1787),(-1,111,1755),(6,104,1726))
         card([p+X*(i-3)*.00172 for p in path],X,.0048,'Head',twist=-.21)
     # Narrow splits where the bangs feather toward the eyes.
     for i,j in enumerate((0,0,1,2,4,4,5,6)):
@@ -201,8 +237,8 @@ def dress(form, mane, cards, surface):
         for j in range(5):
             k=j/4
             path=guides((side*39,51,1832),(side*(88+3*k),82-32*k,1793),
-                        (side*84,63-14*k,1721),(side*(92+8*k),46-21*k,1660),
-                        (side*(66+16*k),65-12*k,1543+55*k))
+                        (side*90,60-13*k,1721),(side*(91+6*k),47-20*k,1660),
+                        (side*(65+15*k),64-11*k,1544+52*k))
             lock(path,.00835,(X-Y*side*.7).normalized(),carry,-side*.46,4,.43,2,(Y+outward).normalized())
         for j in range(18):
             t=j/17
@@ -226,7 +262,7 @@ def dress(form, mane, cards, surface):
         for j in range(10):
             t=j/9
             path=guides((side*57,17,1833),(side*96,26,1791),
-                        (side*107,14-29*t,1755),(side*92,-27*t,1684-18*t))
+                        (side*107,14-29*t,1755),(side*88,-31*t,1697-19*t))
             card(path,Y,.012,carry,side*.38,n=20)
         for j in range(6):
             t=j/5
@@ -244,7 +280,7 @@ def dress(form, mane, cards, surface):
             card(knots,(X-Y*side*.53).normalized(),.0025,carry,twist=side*.25,n=13)
     # A soft under-layer where the bangs part, then sparse temple-to-nape wisps.
     for i in range(6):
-        path=guides((-12,18,1853),(-2,91,1847),(17,112,1797),(32,98,1751),(25,97,1737))
+        path=guides((-12,18,1853),(-2,91,1847),(6,112,1797),(6,106,1751),(9,103,1731))
         card([p+X*(i-2.5)*.0024 for p in path],X,.0082,twist=-.16)
     for side in (-1,1):
         for i in range(16):
@@ -260,18 +296,28 @@ def dress(form, mane, cards, surface):
             card(path,zaxis,.0096,twist=.12*side)
     # Fine strands drift across the temple and disappear into the tie.
     for side in (-1,1):
-        for j in range(28):
-            t=j/27
+        for j in range(20):
+            t=j/19
             path=guides((side*78,31,1812),(side*103,36-28*t,1760),
-                        (side*(102+4*t),7-21*t,1721),(side*91,-28-29*t,1688+7*t))
+                        (side*(101+3*t),7-24*t,1714),(side*90,-33-29*t,1669+11*t))
             off=(Y+side*X*.43).normalized()
             card(path,off,rnd(.0018,.0045),twist=.34*side)
-            if j%2==0:sweep(path,rnd(.000166,.000255),off,n=17,width=4)
+            if j%2==0:sweep(path,rnd(.000126,.000198),off,n=17,width=4)
         # Break up the contour of the jaw with a few independent tips.
         for j in range(5):
             path=guides((side*83,56,1720),(side*91,56-3*j,1681),
                         (side*79,64,1646),(side*(59+j),71,1625-5*j))
             sweep(path,.00032,X,n=18,width=4)
+    # A few continuous wisps break the dark silhouette over the ears.
+    for side in (-1,1):
+        state=rng.getstate()
+        for j in range(19):
+            t=j/18
+            pts=guides((side*78,36,1815),(side*98,31-17*t,1768),
+                       (side*91,17-21*t,1717),(side*87,-1-39*t,1668),
+                       (side*(71+9*t),-17-45*t,1647+rnd(-12,17)))
+            sweep(pts,rnd(.00016,.00049),Y,b=.52,turn=.62*side,n=22,width=4,start=.2)
+        rng.setstate(state)
     # The bind and fall clear the mantle at rest. Use the existing crest and cord springs.
     bind.bead(knot-Y*.005,(.047,.038,.04),TWILL,'Head',22,10)
     for j in range(4):
@@ -281,13 +327,13 @@ def dress(form, mane, cards, surface):
     for i in range(18):
         a=i*TAU/18
         d=X*sin(a)+zaxis*cos(a)
-        knots=[knot+d*.02,at((3,-169,1728))+d*.047,at((18,-232,1696))+d*.044,
-               at((-11,-236,1634))+d*.041,at((-43,-290,1581))+d*.027,
-               at((-27+rnd(-17,17),-309+rnd(-35,21),1546+rnd(-42,17)))]
-        lock(knots,rnd(.012,.019),d.cross(Y),tail,rnd(-1.17,.77),fan=2,loose=1,near=d)
+        knots=[knot+d*.02,at((2,-180,1693))+d*.047,at((18,-215,1675))+d*.044,
+               at((-9,-247,1625))+d*.04,at((-38,-283,1586))+d*.036,
+               at((-23+rnd(-17,17),-309+rnd(-32,25),1527+rnd(-43,16)))]
+        lock(knots,rnd(.018,.023),d.cross(Y),tail,rnd(-1.17,.77),fan=2,loose=1,near=d)
     for side,suf in ((-1,'l'),(1,'r')):
         def tie(p):return between('Head','tail_'+suf,ease(-.14,-.262,p.y))
-        path=guides((28*side,-132,1729),(57*side,-187,1696),(52*side,-240,1642),(37*side,-288,1550))
+        path=guides((23*side,-151,1690),(47*side,-196,1661),(52*side,-240,1642),(37*side,-288,1550))
         strap=bez(path,18)
         bind.grid([[v+X*.0055*u+zaxis*.003*u for u in (-1,0,1)] for v in strap],STRAP,tie)
         bind.sweep([p+X*.0055+zaxis*.003 for p in strap],.00081,GILT,tie,5)
@@ -296,6 +342,10 @@ def dress(form, mane, cards, surface):
         for p in group.verts:
             uplift=ease(1.771,1.852,p.z)
             p.z+=uplift*(.0105-.014*min(1.46,(p.x/.087)**2+(p.y/.105)**2))
+            # Lift around each temple. Keep the front hairline close to the brow.
+            temple=ease(.059,.095,abs(p.x))*ease(1.642,1.709,p.z)*ease(1.864,1.792,p.z)
+            p.x*=1+.055*temple
+            p.z-=.0088*ease(.060,.089,p.y)*ease(1.773,1.838,p.z)
             # Give the back-combed locks some volume down to the tie.
             p.y-=.0146*ease(-.034,-.104,p.y)*ease(1.822,1.748,p.z)*ease(1.672,1.696,p.z)
             if p.z>1.764 and p.y>.056:

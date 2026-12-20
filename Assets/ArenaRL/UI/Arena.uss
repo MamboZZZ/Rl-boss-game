@@ -136,3 +136,16 @@
 .menu-tools { flex-direction: row; }
 .menu-tools .ghost { flex-grow: 1; flex-basis: 0; }
 .menu-tools .first-tool { margin-right: 8px; }
+
+.inspection-guide {
+    position: absolute;
+    right: 246px;
+    bottom: 42px;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 3px;
+    background-color: rgba(8, 11, 15, 0.68);
+    color: rgb(221, 224, 225);
+    font-size: 15px;
+    -unity-text-align: middle-center;
+}

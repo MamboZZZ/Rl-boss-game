@@ -284,6 +284,33 @@ namespace ArenaRL
                     yield return null;
                     yield return Shot(key + "_" + n++);
                 }
+                if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-likenessStudy") >= 0)
+                {
+                    var view = subject.GetComponent<FighterView>();
+                    // Head angle, lens elevation and roll are independent of the actor's bones.
+                    var samples = new[] {
+                        ("rest", 3.6f, .042f, -3.5f, 0f, 0f),
+                        ("inhale", 3.6f, .042f, -3.5f, 1f, 0f),
+                        ("up", -38f, -.23f, 14.2f, 0f, 0f),
+                        ("profile", -83f, .016f, 1f, 0f, 1f),
+                        ("three", -32f, .038f, 0f, 0f, 0f)
+                    };
+                    foreach (var pose in samples)
+                    {
+                        view.SampleFace(pose.Item5,pose.Item6);
+                        yield return null;
+                        var pivot = head.position + Vector3.up * .078f + t.forward * .067f;
+                        var rot = t.rotation * Quaternion.Euler(0,pose.Item2,0);
+                        cam.fieldOfView = 22.78f;
+                        cam.transform.position = pivot + rot * new Vector3(0,pose.Item3,1.05f);
+                        cam.transform.rotation = Quaternion.LookRotation(pivot-cam.transform.position)
+                            * Quaternion.Euler(0,0,pose.Item4);
+                        rig.PortraitDepth(1.116f);
+                        yield return null;
+                        yield return Shot(key+"_"+pose.Item1);
+                    }
+                    view.SampleFace();
+                }
                 if (!sequence) continue;
                 string dir = Path.Combine(folder,key);
                 Directory.CreateDirectory(dir);
@@ -307,6 +334,11 @@ namespace ArenaRL
         {
             if (stills)
             {
+                if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-inspectionStudy") >= 0)
+                {
+                    yield return InspectMenu(match);
+                    yield break;
+                }
                 if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-pictureStudy") >= 0)
                 {
                     yield return PictureStudy(match, rig);

@@ -252,17 +252,31 @@ namespace ArenaRL
             if (!previewRed) previewRed = match.fighterB.GetComponent<FighterView>();
             var view = red ? previewRed : previewBlue;
             var head = view ? view.PortraitAnchor : null;
-            var focus = portrait && head ? head.position + Vector3.up * .064f :
-                fighter.RenderPosition + Vector3.up * (portrait ? .68f : .24f);
+            bool inspecting = menu && preview < 0 && menu.Inspecting;
+            int other = red ? hideLayerA : hideLayerB;
+            if (other >= 0 && hideLayerA != hideLayerB) cam.cullingMask = fullMask & ~(1 << other);
+            var focus = portrait && head ? head.position + Vector3.up * .061f :
+                fighter.RenderPosition + Vector3.up * (portrait ? .68f : -.102f);
             float sway = preview >= 0 ? 0 : Mathf.Sin(overviewYaw * Mathf.Deg2Rad * 2.1f);
-            var arm = fighter.transform.rotation * Quaternion.Euler(0, (portrait ? -47.5f + 5.5f*sway : -36f + 7f*sway), 0);
-            float distance = portrait ? 1.27f : 3.32f;
-            cam.fieldOfView = portrait ? 21.8f : 33f;
+            float azimuth = portrait ? -47.5f + 5.5f*sway : -36f + 7f*sway;
+            // In a manual orbit the neck stays neutral. Compensate the 11 degree
+            // idle turn when entering that view and rotate around the face.
+            if (menu) menu.DefaultInspectionYaw = azimuth + (portrait ? 11f : 0f);
+            if (inspecting)
+            {
+                azimuth = menu.InspectionAngles.x;
+                if (portrait) focus += fighter.transform.forward*.038f;
+                else focus += Vector3.up*(.9f*Mathf.Max(0,1-menu.InspectionZoom));
+            }
+            var arm = fighter.transform.rotation * Quaternion.Euler(0,azimuth,0);
+            float distance = (portrait ? 1.27f : 3.98f) * (inspecting ? menu.InspectionZoom : 1f);
+            cam.fieldOfView = portrait ? 20.75f : 33f;
             float width = distance * Mathf.Tan(.5f * Mathf.Deg2Rad * cam.fieldOfView) * 2 * cam.aspect;
             var offset = arm * Vector3.right * width * Mathf.Clamp(.36f / cam.aspect, .14f, .244f);
-            var position = focus + arm * new Vector3(0, portrait ? .047f : .16f, distance);
+            float tilt = inspecting ? menu.InspectionAngles.y * Mathf.Deg2Rad : Mathf.Atan2(portrait ? .047f : .16f,distance);
+            var position = focus + arm * new Vector3(0, Mathf.Sin(tilt)*distance, Mathf.Cos(tilt)*distance);
             cam.transform.SetPositionAndRotation(position, Quaternion.LookRotation(focus + offset - position));
-            if (view && portrait) view.PortraitLook(position);
+            if (view && portrait && !inspecting) view.PortraitLook(position);
             PortraitDepth(distance);
         }
 

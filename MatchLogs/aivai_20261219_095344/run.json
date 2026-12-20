@@ -1,0 +1,12 @@
+{
+    "run_id": "aivai_20261219_095344",
+    "created": "2026-12-19 09:53:44",
+    "mode": "aivai",
+    "rules_version": "v42",
+    "build_commit": "4950bf7 (editor)",
+    "unity_version": "6000.3.29f1",
+    "brain_a": "BTWR",
+    "brain_b": "Random",
+    "seed": 20232,
+    "matches_planned": 1
+}

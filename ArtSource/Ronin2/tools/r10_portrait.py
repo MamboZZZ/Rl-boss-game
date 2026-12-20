@@ -7,6 +7,7 @@ import sys
 
 if '--r11' in sys.argv:
     import r11_style as style
+    import r11_mouth
 else:
     style=None
 
@@ -134,6 +135,7 @@ def portrait():
     assert f['license']=='CC0' and f['author']=='Dan Ulrich'
     skull=Form()
     addmesh(skull,f,skin,FACE,uv_skin)
+    if style:r11_mouth.split_lips(f,skull)
     obj=skull.finish('40_Face',False)
     obj['source']='Original sculpt over CC0 Body Female - Realistic topology by Dan Ulrich'
     # A light even relaxation across the wing and tip of the nose, retaining the nostril rim.
@@ -203,7 +205,7 @@ def portrait():
             rise=rnd(.26,.97)+.87*ease(.46,.0,t)
             path=[brow(min(.994,t+length*v),h+rise*v)+Y*.00034 for v in (0,.33,.71,1)]
             tails.sweep(path,[.000075,.000102,.000089,.000056] if style else [.00012,.00021,.00017,.00007],MANE,'brow_'+suffix,4,Y,.83)
-    if style:style.mouth(tails)
+    if style:r11_mouth.arch(tails)
     tails.finish('42_Lashes',False)
 def hair():
     q=Form()
@@ -578,6 +580,7 @@ def build(output):
     collar()
     hair()
     float_locks()
+    if style:style.fit_head(rig)
     for obj in bpy.data.collections['Kenshin'].objects:
         if obj.type!='MESH' or obj.hide_render:continue
         if obj.name.startswith(('R8_4','R9_4')):raise RuntimeError(obj.name)

@@ -9,7 +9,7 @@ namespace ArenaRL.EditorTools
     /// Mountain-forest clearing around the fight area (student's request 2026-12-05, D-031; it replaced the colosseum, which
     /// was removed on 2026-12-14). Decoration only: the model has no colliders and nothing on the ArenaWall layer. The
     /// collision wall ring stays exactly as it was; only its renderers are switched off (the shimenawa rope in the model
-    /// marks it). Model: ArtSource/tools/forest_arena.py (ArtSource/ForestArena.blend).
+    /// marks it). ArtSource/tools/cedars.py uses forest_arena.py to build Cedars.blend and Cedars.fbx.
     /// Preserve scene object IDs when updating the surface maps and portrait lights.
     public static class ForestScenery
     {

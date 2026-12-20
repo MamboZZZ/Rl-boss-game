@@ -1,0 +1,12 @@
+{
+    "run_id": "example_v42_BT_Random",
+    "created": "2026-12-20 21:06:12",
+    "mode": "headless",
+    "rules_version": "v42",
+    "build_commit": "4950bf7",
+    "unity_version": "6000.3.29f1",
+    "brain_a": "BT",
+    "brain_b": "Random",
+    "seed": 1,
+    "matches_planned": 1
+}

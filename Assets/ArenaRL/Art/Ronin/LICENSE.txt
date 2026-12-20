@@ -1,14 +1,25 @@
-Ronin skin (Ronin.fbx, Ronin_HitOutline.mat, Materials/*.mat)
+Hanae R11 | Ronin_r11.fbx, Textures/ and Materials/
+
+The active character uses the samurai rig and adapted in-place animations, a fitted
+head based on the Blender Studio Human Base Meshes, and project-specific geometry,
+surface maps and shading. See ArtSource/Ronin2/Hanae.md for the CC0 base mesh
+credit and ArtSource/Ronin2/R11.md for sources and rebuild instructions.
+The R11 changes use Blender and project code with AI assistance (Claude Code
+and Codex). Supplied screenshots guide the modelling. They are not shipped as
+textures or redistributed with this project.
 
 Skeleton and animation clips: based on Quaternius, "Universal Animation Library" [125] and "Universal Animation Library 2" [126]
   License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
-  Source: https://quaternius.com/packs/universalanimationlibrary.html and .../universalanimationlibrary2.html
+  Source: https://quaternius.com/packs/universalanimationlibrary.html and https://quaternius.com/packs/universalanimationlibrary2.html
           (Standard zips from quaternius.itch.io, downloaded 2026-12-04; License.txt inside: ArtSource/UAL1, ArtSource/UAL2).
   The rig was reshaped (ArtSource/tools/samurai_rig.py) and the clips adapted (samurai_katana.py, samurai_steps.py,
   samurai_export.py) in ArtSource/SamuraiRig.blend.
 
-Mesh, materials and katana: original, modelled in Blender for this project with Claude Code (AI-assisted), exported by
-  ArtSource/tools/ronin_export.py.
+Actor and katana build scripts
+  ArtSource/Ronin2/tools/r10_build.py --r11
+  ArtSource/Ronin2/tools/ronin_export.py
+
+History of earlier assets
 
 Face texture (Ronin_Face.png, Ronin_Face.mat): an earlier face overlay whose eyes, brows, nose and mouth were cut out of
   a portrait the student generated with Gemini (AI-generated, disclosed). Not used since round 3; removed from the

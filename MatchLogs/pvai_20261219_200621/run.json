@@ -1,0 +1,12 @@
+{
+    "run_id": "pvai_20261219_200621",
+    "created": "2026-12-19 20:06:21",
+    "mode": "pvai",
+    "rules_version": "v42",
+    "build_commit": "93aa258 (editor)",
+    "unity_version": "6000.3.29f1",
+    "brain_a": "Player",
+    "brain_b": "FSM",
+    "seed": 11193,
+    "matches_planned": 3
+}

@@ -7,6 +7,98 @@ namespace ArenaRL
 {
     public partial class AutoShot
     {
+        // Use the live menu and its pointer handlers. The study runs only on request.
+        IEnumerator InspectMenu(MatchManager match)
+        {
+            var ui = match.GetComponent<ArenaUI>();
+            var root = ui.GetComponent<UIDocument>().rootVisualElement;
+            bool ok = true;
+            void Check(bool condition, string name)
+            {
+                if (condition) return;
+                ok = false;
+                Debug.LogError("[Inspection] " + name);
+            }
+            void Submit(string caption)
+            {
+                var button = root.Query<Button>().ToList().First(b => b.text == caption);
+                using var click = NavigationSubmitEvent.GetPooled();
+                click.target = button;
+                button.SendEvent(click);
+            }
+            IEnumerator Drag(float x, float y)
+            {
+                var area = root.Q("Inspect fighter");
+                Vector2 anchor = root.worldBound.center + Vector2.right * root.worldBound.width * .17f;
+                Check(root.panel.Pick(anchor) == area,"Unable to pick preview");
+                var mouse = new Event { type = EventType.MouseDown, button = 0, mousePosition = anchor, clickCount = 1 };
+                using (var press = PointerDownEvent.GetPooled(mouse))
+                {
+                    press.target = area;
+                    area.SendEvent(press);
+                }
+                yield return null;
+                mouse.type = EventType.MouseDrag;
+                mouse.mousePosition += new Vector2(x,y);
+                using (var move = PointerMoveEvent.GetPooled(mouse))
+                {
+                    move.target = area;
+                    area.SendEvent(move);
+                }
+                mouse.type = EventType.MouseUp;
+                using (var release = PointerUpEvent.GetPooled(mouse))
+                {
+                    release.target = area;
+                    area.SendEvent(release);
+                }
+                yield return null;
+                Check(!area.HasPointerCapture(PointerId.mousePointerId),"Pointer was not released");
+                Check(ui.Inspecting,"Drag did not turn preview");
+            }
+            for (int i=0;i<24;i++) yield return null;
+            yield return Shot("menu");
+            yield return Drag(-190, -42);
+            Check(ui.InspectionAngles.x < -66f && ui.InspectionAngles.y < 0, "Wrong rotation");
+            yield return Shot("profile");
+            yield return Drag(-ui.InspectionAngles.x/.24f, -ui.InspectionAngles.y/.145f);
+            yield return Shot("front");
+            var face = root.Q("Inspect fighter");
+            var m = new Event { type = EventType.ScrollWheel, mousePosition = face.worldBound.center, delta = new Vector2(0,-6f) };
+            using (var wheel = WheelEvent.GetPooled(m))
+            {
+                wheel.target = face;
+                face.SendEvent(wheel);
+            }
+            yield return null;
+            Check(ui.InspectionZoom < .99f,"Zoom did not change");
+            yield return Shot("zoom");
+            m.type = EventType.MouseDown;
+            m.button = 0;
+            m.clickCount = 2;
+            using (var reset = PointerDownEvent.GetPooled(m))
+            {
+                reset.target = face;
+                face.SendEvent(reset);
+            }
+            Check(!ui.Inspecting && ui.InspectionZoom == 1f, "Reset failed");
+            Submit("Red");
+            yield return null;
+            Check(ui.PreviewRed, "Team switch failed");
+            yield return Drag(102, -138);
+            yield return Shot("red");
+            Submit("View outfit");
+            yield return null;
+            Check(!ui.ShowPortrait && !ui.Inspecting, "Outfit handoff failed");
+            yield return Shot("outfit");
+            yield return Drag(842, 31);
+            yield return Shot("back");
+            Submit("Portrait");
+            yield return null;
+            Check(ui.ShowPortrait && !ui.Inspecting && match.InMenu, "Inspection changed play state");
+            Debug.Log("[Inspection] Review " + (ok ? "passed" : "FAILED"));
+            Application.Quit(ok ? 0 : 2);
+        }
+
         // -reviewStills <folder> -pictureStudy. Submit real UI Toolkit controls and
         // verify the preview, preset and cancellation paths without saving user prefs.
         IEnumerator PictureStudy(MatchManager match, CameraRig rig)
