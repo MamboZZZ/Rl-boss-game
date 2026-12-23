@@ -22,12 +22,13 @@ namespace ArenaRL
         bool attacksOn;
         readonly float[] vector = new float[FighterObservation.VectorSize];
 
-        public static ArenaAgent Create(string behaviorName, ArenaConfig cfg, IFighterBrain standIn)
+        public static ArenaAgent Create(string behaviorName, ArenaConfig cfg, IFighterBrain standIn,int teamId = 0)
         {
             var go = new GameObject("Agent " + behaviorName);
             go.SetActive(false);         // the behaviour must be complete before the agent wakes up
             var b = go.AddComponent<BehaviorParameters>();
             b.BehaviorName = behaviorName;
+            b.TeamId = teamId;
             b.BrainParameters.VectorObservationSize = FighterObservation.VectorSize;
             b.BrainParameters.NumStackedVectorObservations = 1;
             b.BrainParameters.ActionSpec = ActionSpec.MakeDiscrete(RlActions.Branches);

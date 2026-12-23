@@ -336,11 +336,17 @@ namespace ArenaRL
         /// -train RL50: hands the arena to the training loop. The self-play boss will get its own loop here.
         void Train()
         {
-            if (trainBoss != BrainType.RL50.ToString()) throw new NotSupportedException("No training loop for " + trainBoss);
+            if (trainBoss != BrainType.RL50.ToString() && trainBoss !=  BrainType.RLSelfPlay.ToString() ) throw new NotSupportedException("No training loop for " + trainBoss);
             enabled = false;
-            var standIns = new IFighterBrain[trainArenas];     // used only when no trainer process is connected
-            for (int i = 0; i < standIns.Length; i++) standIns[i] = MakeBrain(brainA == BrainType.Player ? BrainType.Random : brainA, btwrWeights);
-            gameObject.AddComponent<Rl50Training>().Begin(this, trainArenas, trainCheck, standIns);
+            var standIns = new IFighterBrain[trainArenas * 2];     // used only when no trainer process is connected
+
+            for (int i = 0; i < standIns.Length; i++)
+                standIns[i] = MakeBrain(brainA == BrainType.Player ? BrainType.Random : brainA, btwrWeights);
+
+            if (trainBoss == BrainType.RLSelfPlay.ToString())
+                gameObject.AddComponent<SelfPlayTraining>().Begin(this, trainArenas, standIns);
+            else
+                gameObject.AddComponent<Rl50Training>().Begin(this, trainArenas, trainCheck, standIns);
         }
 
         // ---------- one match ----------
