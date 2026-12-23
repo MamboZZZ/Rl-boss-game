@@ -17,6 +17,8 @@ namespace ArenaRL
         float weightPhase, pivot, yawSpeed, inertia, overshoot, turnPhase;
         bool haveHeading, gripBound;
         Vector3 lastHeading, lastTravel;
+        Quaternion previousHead;
+        bool haveHead;
         readonly Drape[] cloth = new Drape[9];
 
         // Bind in head space from the rest landmarks. These are visual bones only.
@@ -60,6 +62,26 @@ namespace ArenaRL
         }
 
         internal Transform PortraitAnchor => kHead;
+        /// Head and hips in world space, with the half width of the body there in w. Used to keep a stroke from hiding a fighter.
+        internal void Outline(Vector4[] figures, int first)
+        {
+            if (!kHead || !kBodyBone) return;
+            Vector3 top = kHead.position+kHead.up*.07f, low = kBodyBone.position;
+            figures[first] = new Vector4(top.x,top.y,top.z,.17f);
+            figures[first+1] = new Vector4(low.x,low.y,low.z,.29f);
+        }
+        internal Transform SwordBase => kSwordR ? kSwordR.transform : null;
+
+        // Return the sole after the leg solver, including toe roll and the current boot height.
+        internal Vector3 Sole(bool port)
+        {
+            var boot = port ? kFootL : kFootR;
+            if (!boot) return transform.position;
+            var p = boot.position;
+            if (boot.childCount > 0) p = Vector3.Lerp(p,boot.GetChild(0).position,.52f);
+            p.y = (port ? left : right).Lowest(boot);
+            return p;
+        }
         Vector3 portraitEye;
         int portraitFrame = -10;
         internal void PortraitLook(Vector3 eye)
@@ -268,6 +290,21 @@ namespace ArenaRL
                 joint.rotation=q*Quaternion.Euler(position)*Quaternion.Inverse(q)*joint.rotation;
             }
         }
+        // The ponytail is attached to the skull. Measure its rotation after gaze and
+        // the body layers so a stationary swing can tug the tie, too.
+        Vector3 HairLag(float dt)
+        {
+            if (!kHead) return Vector3.zero;
+            var head = kHead.rotation;
+            var change = head * Quaternion.Inverse(haveHead ? previousHead : head);
+            previousHead = head;
+            haveHead = true;
+            if (dt <= .0001f || dt > .15f || Mathf.Abs(change.w) < .91f) return Vector3.zero;
+            var spin = new Vector3(change.x, change.y, change.z) * (2f * Mathf.Sign(change.w) / dt);
+            var lag = interp.InverseTransformDirection(spin) * -2.8f;
+            return Vector3.ClampMagnitude(lag, 13f);
+        }
+
         void Fabric(float dt, Vector3 movement, float drive, float breakPose, float recoilAmount)
         {
             float forward=Mathf.Clamp(movement.z*.25f,-1.3f,1.3f);
@@ -278,18 +315,24 @@ namespace ArenaRL
             overshoot=Mathf.Lerp(overshoot,drive-.95f*breakPose+recoilAmount,1-Mathf.Exp(-15f*dt));
             float turn=Mathf.Clamp(yawSpeed*.005f,-1,1);
             float lift=forward+inertia*.9f+overshoot*.74f;
+            Vector3 lag=HairLag(dt);
+            // Use the wind front of the grass and banners, expressed in the actor's frame.
+            float d=interp.position.x*1.05f+interp.position.z*.714f;
+            float gust=.43f+.57f*Mathf.Sin(Time.time*1.72f-d)+.32f*Mathf.Sin(d*3.63f-Time.time*3.8f);
+            var wind=interp.InverseTransformDirection(new Vector3(.87f,0,.49f))*(gust*ArenaPresentation.Current.wind);
+            var drift=new Vector3(-wind.z*2.25f,wind.x*1.65f,wind.x*2.84f);
             for(int i=0;i<2;i++)
             {
                 float s = i==0 ? -1:1;
                 float flap=weightPhase*strideBlend*s;
                 cloth[i].Update(interp,new Vector3(-lift*6+flap*5,side*10-s*1.6f,-turn*10),dt);
-                cloth[i+2].Update(interp,new Vector3(-lift*15+flap*4,side*13-s*3,-turn*14),dt);
-                cloth[i+4].Update(interp,new Vector3(-lift*23+flap*6,side*22-turn*12-s*8,-turn*11),dt);
+                cloth[i+2].Update(interp,new Vector3(-lift*15+flap*4,side*13-s*3,-turn*14)+drift*.41f,dt);
+                cloth[i+4].Update(interp,new Vector3(-lift*23+flap*6,side*22-turn*12-s*8,-turn*11)+drift,dt);
                 float sway = Mathf.Sin(expressionAge*2.43f+s*.42f);
                 cloth[i+7].Update(interp,new Vector3(Mathf.Clamp(lift*3.7f+flap*2.5f,-4,5)+.7f*sway,
-                    side*3.2f-turn*4.3f, Mathf.Clamp(turn*5-side*3.1f,-5,5)+.74f*sway),dt);
+                    side*3.2f-turn*4.3f, Mathf.Clamp(turn*5-side*3.1f,-5,5)+.74f*sway)+.21f*lag+.34f*drift,dt);
             }
-            cloth[6].Update(interp,new Vector3(lift*11,-side*8+turn*16,-turn*9),dt);
+            cloth[6].Update(interp,new Vector3(lift*11,-side*8+turn*16,-turn*9)+lag+drift*1.34f,dt);
         }
     }
 }

@@ -87,7 +87,8 @@ Shader "ArenaRL/FoldedSteel"
                 steel+=half3(.52,.63,.74)*(.37*boundary+.22*bevel+.17*fresnel+.24*spine);
                 steel+=edge*(.86+sky*.77)*half3(.92,.98,1);
                 // FighterView writes the same wind-up, counter, guard and hit signals as before.
-                half3 result=_BaseColor.rgb*steel+_EmissionColor.rgb;
+                half heat=.016h+.60h*edge+.11h*boundary+.03h*ridge+.17h*smoothstep(.74h,1.h,v);
+                half3 result=_BaseColor.rgb*steel+_EmissionColor.rgb*heat;
                 return half4(MixFog(result,i.fog),1);
             }
             ENDHLSL

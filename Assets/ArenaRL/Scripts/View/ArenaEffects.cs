@@ -4,11 +4,10 @@ namespace ArenaRL
 {
     /// Hit sparks, block sparks, impact flash, dodge and knock-out dust, camera shake (D-017) and sound (D-021). It only listens
     /// to the fighters and never changes them. Off in batch mode, so headless runs do no extra work.
-    /// Sound: Kenney Impact Sounds [127] and RPG Audio [128] (CC0), played on the same frame as the picture ("sound coherence",
-    /// [119]); each event has a few variants picked at random with a small pitch change, so repeats do not tire the ear ([119]).
+    /// Sources and mix recipe are in Art/Audio/Field/SOURCES.txt. Sound and movement use independent variation.
     // Runs its LateUpdate after FighterView's (default order 0), so the sword tip it follows is already in this frame's pose.
     [DefaultExecutionOrder(100)]
-    public class ArenaEffects : MonoBehaviour
+    public partial class ArenaEffects : MonoBehaviour
     {
         public MatchManager match;
         public CameraRig rig;
@@ -39,13 +38,13 @@ namespace ArenaRL
         public Material starMaterial;        // impact star, tint > 1
         public Material sparkMaterial;       // hot dot, drawn stretched along its velocity
         public Material ringMaterial;        // shockwave ring
-        public Material puffMaterial;        // 2x2 toon dust puffs, tint 1
+        public Material puffMaterial;        // Loam for lit dust or the older 2x2 sheet
         public Material shardMaterial;       // guard-break shards
         public Material leafMaterial;        // 2x2 leaves, ambient fall when the forest scenery is on (D-031)
         [Tooltip("4x2 flipbook of an anime impact (fx_hit_sheet, D-034): plays once on clean hits instead of the static star.")]
         public Material hitSheetMaterial;
 
-        ParticleSystem sparks, flash, dust, glintA, glintB, stars, rings, puffs, shards, leaves, hitBursts;
+        ParticleSystem sparks, flash, dust, glintA, glintB, stars, rings, puffs, shards, leaves, loose, hitBursts;
         FighterView viewA, viewB;
         CombatState lastA, lastB;
         bool deadA, deadB;
@@ -53,6 +52,7 @@ namespace ArenaRL
         int nextVoice;
         float walkA, walkB;
         Vector3 lastPosA, lastPosB;
+        bool fieldEffects;
 
         void Awake()
         {
@@ -63,8 +63,10 @@ namespace ArenaRL
             dust = MakeSystem("Dust", 0.35f, 0.7f, 0.5f, 0.9f, 0.6f, 1.8f, -0.1f, 0.6f, dustMaterial);
             glintA = MakeGlint("GlintA");
             glintB = MakeGlint("GlintB");
+            fieldEffects = puffMaterial && puffMaterial.shader.name == "ArenaRL/Loam";
             MakeTextured();
-            voices = new AudioSource[10];
+            if (fieldEffects) PrepareField();
+            voices = new AudioSource[16];
             for (int i = 0; i < voices.Length; i++)
             {
                 var src = gameObject.AddComponent<AudioSource>();
@@ -73,75 +75,40 @@ namespace ArenaRL
             }
         }
 
-        void Play(AudioClip[] clips, float vol, float pitch = 1f)
-        {
-            if (clips == null || clips.Length == 0 || voices == null) return;
-            var clip = clips[Random.Range(0, clips.Length)];
-            if (clip == null) return;
-            var src = voices[nextVoice]; nextVoice = (nextVoice + 1) % voices.Length;
-            src.pitch = pitch * Random.Range(0.94f, 1.06f);
-            src.PlayOneShot(clip, vol * volume);
-        }
-
         void Start()
         {
             if (!enabled || match == null) return;
             MakeLeaves();
             if (ambientLoop != null && GameObject.Find("ForestArena") != null)
             {
-                var amb = gameObject.AddComponent<AudioSource>();
+                var amb = ambience = gameObject.AddComponent<AudioSource>();
                 amb.clip = ambientLoop; amb.loop = true; amb.spatialBlend = 0f; amb.volume = ambientVolume * volume;
                 amb.time = Random.Range(0f, ambientLoop.length * 0.9f);     // not the same bird at every start
                 amb.Play();
             }
-            viewA =match.fighterA.GetComponent<FighterView>();
+            viewA = match.fighterA.GetComponent<FighterView>();
             viewB = match.fighterB.GetComponent<FighterView>();
-            match.fighterA.HitLanded += (t, d, b) => OnHit(match.fighterA, t, b);
-            match.fighterB.HitLanded += (t, d, b) => OnHit(match.fighterB, t, b);
-            match.fighterA.GuardBroken += () => OnGuardBreak(match.fighterA);
-            match.fighterB.GuardBroken += () => OnGuardBreak(match.fighterB);
+            match.fighterA.HitLanded += StrikeA;
+            match.fighterB.HitLanded += StrikeB;
+            match.fighterA.GuardBroken += BreakA;
+            match.fighterB.GuardBroken += BreakB;
         }
 
-        // The hit and break callbacks share a frame. Use one warm impact with
-        // cool fragments for a break, keeping silhouettes visible throughout.
-        void OnGuardBreak(Fighter victim)
+        void OnDestroy()
         {
-            if (MatchManager.Seeking) return;           // a replay jump re-runs steps without drawing them (D-038)
-            Vector3 dir = victim.Opponent != null ? victim.Opponent.transform.position - victim.transform.position : victim.transform.forward;
-            dir.y = 0f; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : victim.transform.forward;
-            Vector3 at = victim.transform.position + dir * 0.45f + Vector3.up * 0.75f;
-            Color pale = new Color(1f, .72f, .32f);
-            Burst(sparks, at, dir, 16, pale);
-            Burst(flash, at, dir, 1, new Color(0.8f, 0.95f, 1f, .53f));
-            Pop(stars, at, .78f, pale);
-            Pop(rings, at, .9f, pale);
-            if (shards != null) Burst(shards, at, dir, 9, new Color(0.8f, 0.93f, 1f));
-            if (rig != null) rig.AddShake(0.3f, -dir);
-            Play(blockClips, 1f, 0.7f);
-        }
-
-        void OnHit(Fighter attacker, Fighter target, bool blocked)
-        {
-            if (MatchManager.Seeking) return;
-            Vector3 dir = attacker.transform.position - target.transform.position; dir.y = 0f;
-            dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : target.transform.forward;
-            Vector3 at = target.transform.position + dir * 0.45f + Vector3.up * 0.55f;
-            Color c = blocked ? new Color(.88f, .83f, .65f) : new Color(1f, 0.65f, 0.2f);
-            bool heavy = attacker.AttackIsHeavy;
-            Burst(sparks, at, dir, blocked ? 6 : heavy ? 21 : 14, c);
-            Burst(flash, at, dir, 1, blocked ? new Color(0.6f, 0.85f, 1f, 0.34f) : new Color(1f, 0.9f, 0.6f, 0.9f));
-            if (hitBursts != null && !blocked) Pop(hitBursts, at, heavy ? 1.10f : .89f, new Color(1f, 0.88f, 0.6f));
-            else Pop(stars, at, blocked ? 0.46f : heavy ? 1.15f : 0.84f, blocked ? c : new Color(1f, 0.85f, 0.5f));
-            if (heavy && !blocked) Burst(puffs, target.transform.position + Vector3.down * 0.9f, Vector3.up, 4, DustColor);
-            if (rig != null) rig.AddShake(blocked ? 0.06f : heavy ? 0.26f : 0.14f, -dir);     // along the blow
-            if (blocked) Play(blockClips, 0.7f);
-            else if (heavy) { Play(heavyHitClips, 1f, 0.9f); Play(hitClips, 0.6f, 0.8f); }
-            else Play(hitClips, 0.85f);
+            if (fieldEffects) ClearField(disposing:true);
+            if (!match || !match.fighterA || !match.fighterB) return;
+            match.fighterA.HitLanded -= StrikeA;
+            match.fighterB.HitLanded -= StrikeB;
+            match.fighterA.GuardBroken -= BreakA;
+            match.fighterB.GuardBroken -= BreakB;
         }
 
         void LateUpdate()
         {
             if (match == null || match.fighterA == null) return;
+            UpdateField();
+            Hush(Time.deltaTime);
             // The glints live in local space and are moved to the sword tips every frame, so a glint stays on the tip while
             // the wind-up pose blends in and the sword rises (QA, v22: a one-off world-space burst stayed ~90 px below it).
             FollowTip(glintA, match.fighterA, viewA);
@@ -159,29 +126,32 @@ namespace ArenaRL
 
         void Watch(Fighter f, ref CombatState last, ref bool wasDead, ref float walked, ref Vector3 lastPos)
         {
-            Vector3 feet = f.transform.position + Vector3.down * 0.95f;
+            bool isA = f == match.fighterA;
+            var view = isA ? viewA : viewB;
+            Vector3 feet = f.RenderPosition + Vector3.down * .95f;
+            BladeAndLanding(f,view,last,isA ? 0 : 1);
             if (f.State == CombatState.Windup && last != CombatState.Windup) OnWindupStart(f);
             if (f.State == CombatState.Dodging && last != CombatState.Dodging)
             {
-                if (puffs != null) Burst(puffs, feet, -f.Velocity.normalized, 5, DustColor);
+                if (fieldEffects) Scuff(feet, -f.Velocity.normalized, 1f);
+                else if (puffs != null) Burst(puffs, feet, -f.Velocity.normalized, 5, DustColor);
                 else Burst(dust, feet, -f.Velocity.normalized, 10, new Color(0.85f, 0.75f, 0.6f, 0.6f));
-                Play(dodgeClips, 0.7f);
+                SoundAt(dodgeClips,feet,.47f);
+                SoundAt(gravelClips,feet,.54f);
+                Gear(f,.44f);
             }
-            if (f.State == CombatState.Active && last == CombatState.Windup)
-                Play(swingClips, f.AttackIsHeavy ? 0.9f : 0.6f, f.AttackIsHeavy ? 0.75f : 1.05f);     // heavier blade, lower whoosh
             if (f.IsDead && !wasDead)
             {
-                if (puffs != null) { Burst(puffs, feet, Vector3.up, 12, DustColor); Pop(rings, feet + Vector3.up * 0.3f, 3.2f, DustColor); }
-                else Burst(dust, feet, Vector3.up, 28, new Color(0.85f, 0.75f, 0.6f, 0.7f));
-                if (rig != null) rig.AddShake(0.3f, Vector3.down);
-                Play(koClips, 1f, 0.7f);
+                Gear(f,.56f);
+                if (rig) rig.AddShake(.24f,Vector3.down);
             }
-            // Footsteps from the distance actually walked (no sound while dodging or dead).
+            // Keep the distance fallback for capsule previews and the plain effects option.
             Vector3 p = f.transform.position; p.y = 0f;
             float moved = Vector3.Distance(p, lastPos); lastPos = p;
             if (moved > 1f) moved = 0f;                                       // a respawn teleport, not a step
-            if (f.State != CombatState.Dodging && !f.IsDead) walked += moved;
-            if (walked >= stepDistance) { walked = 0f; Play(stepClips, 0.25f); }
+            if (fieldEffects && view && view.ActorSkin) TrackFeet(f,view,isA ? 0 : 2);
+            else if (f.State != CombatState.Dodging && !f.IsDead) walked += moved;
+            if (walked >= stepDistance) { walked = 0f; SoundAt(stepClips,feet,.25f); }
             last = f.State; wasDead = f.IsDead;
         }
 
@@ -191,11 +161,22 @@ namespace ArenaRL
         void OnWindupStart(Fighter f)
         {
             var glint = f == match.fighterA ? glintA : glintB;
-            var main = glint.main;
-            main.startColor = f.AttackIsHeavy ? new Color(1f, 0.55f, 0.15f, 1f) : new Color(1f, 0.92f, 0.45f, 1f);
-            glint.Emit(1);                                   // at the system's origin = the sword tip (FollowTip)
+            // A narrow reflection on the moving steel. Keep both telegraph
+            // colours and the onset frame readable without covering the blade.
+            var colour = f.AttackIsHeavy ? new Color(1f, .56f, .19f, 1f) : new Color(1f, .93f, .57f, 1f);
+            float size = glintSize * (f.AttackIsHeavy ? .82f : .6f);
+            var ray = new ParticleSystem.EmitParams {
+                startSize3D = new Vector3(size*1.36f,size*.13f,size*.13f),
+                startColor = colour, rotation = f.AttackIsHeavy ? 74 : 23
+            };
+            glint.Emit(ray,1);
+            ray.startSize3D = new Vector3(size*.13f,size*.83f,size*.13f);
+            glint.Emit(ray,1);
+            ray.startSize = size*.4f;
+            ray.startColor = Color.Lerp(colour,Color.white,.61f);
+            glint.Emit(ray,1);
             var clips = windupClips != null && windupClips.Length > 0 ? windupClips : blockClips;
-            Play(clips, windupVolume, f.AttackIsHeavy ? windupPitch * 0.8f : windupPitch);
+            SoundAt(clips,f.RenderPosition,windupVolume,f.AttackIsHeavy ? windupPitch*.8f : windupPitch);
         }
 
         static readonly Color DustColor = new Color(0.72f, 0.62f, 0.5f, 0.85f);
@@ -227,13 +208,13 @@ namespace ArenaRL
                 m.startLifetime = new ParticleSystem.MinMaxCurve(0.18f, 0.38f);
                 var lv = sparks.limitVelocityOverLifetime; lv.enabled = true; lv.drag = 3f; lv.multiplyDragByParticleSize = false;
             }
-            if (starMaterial != null)
+            if (!fieldEffects && starMaterial != null)
             {
                 stars = MakeSystem("Stars", 1f, 1f, 0.12f, 0.16f, 0f, 0f, 0f, 0f, starMaterial);
                 var sol = stars.sizeOverLifetime;          // quick pop: grows to full size, then shrinks
                 sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.45f), new Keyframe(0.25f, 1f), new Keyframe(1f, 0.15f)));
             }
-            if (hitSheetMaterial != null)
+            if (!fieldEffects && hitSheetMaterial != null)
             {
                 // D-034: 8 drawn frames played once over the particle life (Guilty Gear Xrd: hit effects are 2D pictures switching
                 // every frame). Life (proposed): 0.15 s, so each frame shows for about one 60 fps frame.
@@ -247,7 +228,7 @@ namespace ArenaRL
                           new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.7f, 1f) });
                 col.color = g;
             }
-            if (ringMaterial != null)
+            if (!fieldEffects && ringMaterial != null)
             {
                 rings = MakeSystem("Rings", 1f, 1f, 0.24f, 0.28f, 0f, 0f, 0f, 0f, ringMaterial);
                 var sol = rings.sizeOverLifetime;          // expands fast, then slows (ease out)
@@ -266,7 +247,7 @@ namespace ArenaRL
                 var m = puffs.main; m.startRotation = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
                 var sol = puffs.sizeOverLifetime;          // puffs swell as they fade
                 sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0f, 0.6f), new Keyframe(1f, 1.5f)));
-                SheetRandomTile(puffs);
+                if (!fieldEffects) SheetRandomTile(puffs);
                 var lv = puffs.limitVelocityOverLifetime; lv.enabled = true; lv.drag = 2.5f; lv.multiplyDragByParticleSize = false;
             }
         }
@@ -304,8 +285,45 @@ namespace ArenaRL
             fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
                          new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.08f), new GradientAlphaKey(1f, 0.85f), new GradientAlphaKey(0f, 1f) });
             col.color = fade;
-            SheetRandomTile(leaves);
+            if (leafMaterial.shader.name == "ArenaRL/LeafFall")
+            {
+                // The shader draws a whole leaf on each quad. Let it tumble in the air instead of facing the lens.
+                m.startSize = new ParticleSystem.MinMaxCurve(.075f, .135f);
+                m.startRotation3D = true;
+                var any = new ParticleSystem.MinMaxCurve(0f, 2f * Mathf.PI);
+                m.startRotationX = any; m.startRotationY = any; m.startRotationZ = any;
+                rot.separateAxes = true;
+                rot.x = new ParticleSystem.MinMaxCurve(-2.1f, 2.1f);
+                rot.y = new ParticleSystem.MinMaxCurve(-1.3f, 1.3f);
+                rot.z = new ParticleSystem.MinMaxCurve(-1.1f, 1.1f);
+                leaves.GetComponent<ParticleSystemRenderer>().alignment = ParticleSystemRenderSpace.World;
+                if (fieldEffects) MakeLoose(any, fade);
+            }
+            else SheetRandomTile(leaves);
             leaves.Play();
+        }
+
+        /// Dry leaves lying on the ground, thrown up by feet, falls and heavy cuts (Kick). Drag and a small share of
+        /// gravity give a sinking speed of about 0.7 m/s. Values (proposed).
+        void MakeLoose(ParticleSystem.MinMaxCurve any, Gradient fade)
+        {
+            loose = MakeSystem("Loose leaves", .08f, .15f, 1.4f, 2.6f, 0f, 0f, .16f, 0f, leafMaterial);
+            var m = loose.main; m.maxParticles = 90;
+            m.startRotation3D = true; m.startRotationX = any; m.startRotationY = any; m.startRotationZ = any;
+            var g = new Gradient();
+            g.SetKeys(new[] { new GradientColorKey(new Color(.96f, .41f, .2f), 0f), new GradientColorKey(new Color(1f, .79f, .44f), .5f),
+                              new GradientColorKey(new Color(.84f, .61f, .39f), 1f) },
+                      new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            m.startColor = new ParticleSystem.MinMaxGradient(g) { mode = ParticleSystemGradientMode.RandomColor };
+            var rot = loose.rotationOverLifetime; rot.enabled = true; rot.separateAxes = true;
+            rot.x = new ParticleSystem.MinMaxCurve(-8f, 8f); rot.y = new ParticleSystem.MinMaxCurve(-5f, 5f); rot.z = new ParticleSystem.MinMaxCurve(-3f, 3f);
+            var air = loose.limitVelocityOverLifetime; air.enabled = true; air.limit = 12f; air.dampen = 0f; air.drag = 2.2f; air.multiplyDragByParticleSize = false;
+            var noise = loose.noise; noise.enabled = true; noise.strength = .55f; noise.frequency = .8f; noise.scrollSpeed = .3f;
+            var sol = loose.sizeOverLifetime; sol.enabled = false;
+            var col = loose.colorOverLifetime; col.color = fade;
+            loose.GetComponent<ParticleSystemRenderer>().alignment = ParticleSystemRenderSpace.World;
+            var floor = transform.Find("Spark floor");
+            if (floor) Rebound(loose, floor, .05f);
         }
 
         static void Burst(ParticleSystem ps, Vector3 pos, Vector3 dir, int count, Color color)
@@ -325,7 +343,8 @@ namespace ArenaRL
             var main = ps.main;
             main.simulationSpace = ParticleSystemSimulationSpace.Local;
             main.scalingMode = ParticleSystemScalingMode.Local;
-            main.maxParticles = 4;
+            main.maxParticles = 6;
+            main.startSize3D = true;
             ps.Play();
             return ps;
         }

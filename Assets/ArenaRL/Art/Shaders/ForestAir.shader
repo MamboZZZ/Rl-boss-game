@@ -56,7 +56,7 @@ Shader "Hidden/ArenaRL/ForestAir"
                 float phase = .47 + .87 * forward * forward + 1.92 * pow(forward,12);
                 float3 lit = light.color * phase * float3(1,.92,.735);
                 float jitter = frac(52.982 * frac(dot(input.positionCS.xy,float2(.06711,.005837))));
-                float3 sky = lerp(float3(.052,.165,.206),float3(.236,.387,.449),saturate(ray.y+.09));
+                float3 sky = lerp(float3(.044,.141,.167),float3(.24,.385,.424),saturate(ray.y+.09));
                 // Short portrait lens field of view. Desaturate the far sun only;
                 // a clear two-metre foreground keeps face and costume ungraded.
                 float closeup = smoothstep(4.10,4.67,abs(UNITY_MATRIX_P._m11));
@@ -71,14 +71,14 @@ Shader "Hidden/ArenaRL/ForestAir"
                 {
                     float verge = smoothstep(5.5,14,length(worldSample.xz));
                     float mist = exp2(-.77*max(worldSample.y,0));
-                    float air = (.0042 + verge*.034 + mist*(.003+.038*verge));
+                    float air = (.0046 + verge*.039 + mist*(.002+.048*verge));
                     float dt = exp2(-1.4427*air*stepSize);
                     float gate = Canopy(worldSample,sun);
                     float4 coords = TransformWorldToShadowCoord(worldSample);
                     coords.w = 1.0;
                     float visibility = MainLightRealtimeShadow(coords);
                     float source = visibility*gate*gate;
-                    float shafts = (1.57 - 1.44*verge) + .41*verge*(1-verge);
+                    float shafts = (2.08 - 1.96*verge) + .56*verge*(1-verge);
                     scatter += transmission*(1-dt)*(sky + lit*source*shafts);
                     transmission *= dt;
                     worldSample += ray*stepSize;
@@ -102,14 +102,10 @@ Shader "Hidden/ArenaRL/ForestAir"
             #pragma vertex Vert
             #pragma fragment Composite
 
-            half4 Composite(Varyings input) : SV_Target
+            // Reconstruct only from matching depths so bright sky never bleeds
+            // across the cheek, a blade or a dark silhouette in the foreground.
+            half4 Resolve(float2 uv, float distance)
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float2 uv = input.texcoord;
-                float distance = DepthMetres(uv);
-                if (distance < 1.39) return half4(0,0,0,1);
-                // Reconstruct only from matching depths so bright sky never bleeds
-                // across the cheek, a blade or a dark silhouette in the foreground.
                 float2 size = ceil(_ScaledScreenParams.xy*.5);
                 float2 pos = uv*size-.5;
                 float2 corner = floor(pos+.5);
@@ -128,6 +124,23 @@ Shader "Hidden/ArenaRL/ForestAir"
                     weight += b;
                 }
                 return lerp(half4(0,0,0,1),total/max(.0001,weight),saturate(weight*2.85));
+            }
+
+            half4 Composite(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                float distance = DepthMetres(uv);
+                if (distance < 1.39) return half4(0,0,0,1);
+                half4 air = Resolve(uv,distance);
+                // A twig or a needle thinner than one pixel owns the depth sample but only a part of the multisampled
+                // colour. Most of that pixel is background, so give it the air of the background. Otherwise it stays
+                // behind as a dark speck that flickers when the camera moves.
+                float2 px = 1/_ScaledScreenParams.xy;
+                float open = max(min(DepthMetres(uv+float2(px.x,0)),DepthMetres(uv-float2(px.x,0))),
+                                 min(DepthMetres(uv+float2(0,px.y)),DepthMetres(uv-float2(0,px.y))));
+                [branch] if (open > distance*1.1+.3) air = lerp(air,Resolve(uv,open),.76h);
+                return air;
             }
             ENDHLSL
         }
@@ -245,7 +258,7 @@ Shader "Hidden/ArenaRL/ForestAir"
                 }
                 half3 diffused=color/weight;
                 half shine=saturate((center.r-diffused.r)*4);
-                return half4(diffused,profile*(.697-.47*shine)*smoothstep(.84,2.65,radius));
+                return half4(diffused,profile*(.54-.37*shine)*smoothstep(.84,2.65,radius));
             }
             ENDHLSL
         }

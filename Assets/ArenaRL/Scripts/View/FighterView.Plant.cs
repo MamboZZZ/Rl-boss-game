@@ -42,7 +42,8 @@ namespace ArenaRL
             var sun = RenderSettings.sun;
             var axis = sun ? sun.transform.forward : new Vector3(-.64f, -.68f, -.3f);
             // Blend the high, wide sky with the sun. No projection onto vertical scenery.
-            Vector3 slope = new Vector3(axis.x, 0, axis.z) * (.52f / Mathf.Max(.58f,-axis.y));
+            float down = f.IsDead ? Range(.59f-kBodyBone.position.y+floor,0,.23f) : 0;
+            Vector3 slope = new Vector3(axis.x, 0, axis.z) * ((.52f-.42f*down) / Mathf.Max(.58f,-axis.y));
             Vector3 Cast(Vector3 joint)
             {
                 var p = joint + slope * Mathf.Max(0,joint.y-floor);
@@ -63,7 +64,7 @@ namespace ArenaRL
             shadePose.SetVector(CastEnds,Pair(hip,head));
             shadePose.SetVector(CastLegs,Pair(pL,pR));
             shadePose.SetVector(CastArms,Pair(shoulder-span,shoulder+span));
-            shadePose.SetFloat(CastWeight,.42f / (1 + 3.5f*lift));
+            shadePose.SetFloat(CastWeight,Mathf.Lerp(.42f / (1 + 3.5f*lift),.84f,down));
             bodyShade.SetPropertyBlock(shadePose);
         }
 
@@ -219,12 +220,28 @@ namespace ArenaRL
                 front = new Vector3(-.035f * s, .063f * Lift((phase - .236f) / .181f)
                     + .044f * Lift((phase - .53f) / .192f), -.137f * s);
             }
+            else if (available && state==CombatState.Hitstun)
+            {
+                // A light cut rocks the opposite shoulder before the stance catches it.
+                // Delay the supporting step until after hit stop.
+                float t=Window(phase,0,.34f,.55f,.96f);
+                float rise=.047f*Lift(phase/.34f)+.032f*Lift((phase-.55f)/.41f);
+                var brace=new Vector3(.09f*strikeSide*t,rise,-.096f*t)*Mathf.Lerp(1,strikeForce,.6f);
+                if (strikeSide>=0) rear=brace;
+                else front=brace;
+            }
             else if (useStrikeStep)
             {
-                float reach = heavy ? .186f : (comboShown == 3 ? .143f : .088f);
-                float t = state == CombatState.Windup ? Mathf.InverseLerp(heavy ? .49f : .36f, .99f, phase)
-                    : state == CombatState.Recovery ? 1 - Mathf.InverseLerp(.32f,.87f,phase) : 1;
-                front = new Vector3(-.022f * t, (heavy ? .069f : .044f) * Lift(t), reach * Range(t,0,1));
+                var stroke = strikes[strokeIndex];
+                float t = state == CombatState.Windup ? Mathf.InverseLerp(heavy ? .32f : .16f,.91f,phase)
+                    : state == CombatState.Recovery ? 1-Mathf.InverseLerp(.34f,.93f,phase) : 1;
+                float step = Range(t,0,1);
+                // Set the boot heading at push-off so the foot does not slide
+                // after it has planted, even when the opponent crosses the blade.
+                front = Quaternion.AngleAxis(.55f*launchBearing,Vector3.up)
+                    *new Vector3((-.047f-.055f*stroke.side)*step,(heavy ? .098f : .076f)*Lift(t),(stroke.stance+.43f*launchReach)*step);
+                float follow = state==CombatState.Active ? phase : state==CombatState.Recovery ? 1-Range(phase,.14f,.48f) : 0;
+                rear = new Vector3(.046f*follow,.036f*Lift(follow),.066f*follow);
             }
             float k = 1 - Mathf.Exp(-62 * dtView);
             strikeFoot = Vector3.Lerp(strikeFoot, front, k);
@@ -604,6 +621,18 @@ namespace ArenaRL
                 if (!locked && stepping && !braking && !landing) return 0;
                 float load = 1 - Range(currentClearance, .003f, .042f);
                 return load * Mathf.Clamp(d.y - reach + .006f, 0, .105f);
+            }
+
+            internal Vector3 Support(Transform foot, float floor)
+            {
+                return foot.position+Vector3.up*Mathf.Max(0,floor+.004f-Lowest(foot));
+            }
+
+            internal void Place(Transform foot, Vector3 goal, Vector3 forward)
+            {
+                target = goal;
+                bendWeight = 0;
+                Solve(foot,forward);
             }
 
             internal void Solve(Transform foot, Vector3 forward)

@@ -1,0 +1,17 @@
+Hanae R12 | 48 kHz mono field mix
+
+All samples come from the project's local recordings. See ../Recorded/SOURCES.txt
+for the original titles, authors, URLs and CC0 source notices, and ../LICENSE.txt
+for the Kenney cloth source. No sound from a reference game was imported.
+
+ArtSource/tools/r12_sound.py layers new synthesis, envelopes and filtered takes.
+cut               Recorded/hit and heavy, body resonance, hide and a short brass tick
+cleave            as cut, plus Recorded/clash so the edge is heard over the low body
+parry, rupture    Recorded/clash and heavy, breaking armour and a delayed debris tail
+draw              Recorded/swing, shaped air and a descending blade whistle
+tackle, gravel    Recorded/step, straps and scattered soil
+fall              Recorded/ko and step, low contact and settling buckles
+
+The original step, cloth and forest tracks remain in use. The player selects one
+contact sound per resolved hit, keeps movement and landing on separate voices,
+and pans events relative to the arena camera.

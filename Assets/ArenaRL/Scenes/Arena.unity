@@ -4140,31 +4140,42 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 576defd1e599a99429a77a97beea819c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ArenaRL.ArenaEffects
+  breakClips:
+  - {fileID: 8300000, guid: 1214a12d5d0d04e40a8b78eec77bdc5b, type: 3}
+  - {fileID: 8300000, guid: 3c1da16066b8015418d84d46a4a8646d, type: 3}
+  - {fileID: 8300000, guid: 148d167d0d1983748a00a9765235844b, type: 3}
+  - {fileID: 8300000, guid: 8e8ec8fec84b2394aa7cf04c6eb1ddd6, type: 3}
+  kitClips:
+  - {fileID: 8300000, guid: b91a18d3e7491cd42b70ed3e41c15df8, type: 3}
+  - {fileID: 8300000, guid: 12fbc84cd6effbd42993095fc74cbb56, type: 3}
+  - {fileID: 8300000, guid: fde82e8ed7e026140849858bb886c9eb, type: 3}
+  gravelClips:
+  - {fileID: 8300000, guid: aaaf57c227e9d4a4fa7cddaf7d0d33aa, type: 3}
+  - {fileID: 8300000, guid: 815121223e4b6e54b82b53f18bbe16fe, type: 3}
+  - {fileID: 8300000, guid: 8b2136504ce6a77449dd6478c3e8e33d, type: 3}
   match: {fileID: 1448532538}
   rig: {fileID: 1265609247}
   fxMaterial: {fileID: 2100000, guid: 3e14b95b89b55a740bf082cfc9bd7edc, type: 2}
   dustMaterial: {fileID: 2100000, guid: 17faf0e2cf0d0724c8f4b0a87529cd83, type: 2}
   hitClips:
-  - {fileID: 8300000, guid: ae386b6703a796d469cb68c9b93efe23, type: 3}
-  - {fileID: 8300000, guid: 56ba2a6c0feb93d4791f6b0479ce66b9, type: 3}
-  - {fileID: 8300000, guid: 82d6cd8b4a9a7f74a9a5de5271853358, type: 3}
-  - {fileID: 8300000, guid: fb2d0af0a55243f4ebdd2dcd5a994255, type: 3}
+  - {fileID: 8300000, guid: 6e24bfc4e9c4f974fb1112f907055610, type: 3}
+  - {fileID: 8300000, guid: 8e7feb35672075f4eb0ad12121f5cc4e, type: 3}
+  - {fileID: 8300000, guid: 6926ba86bfe6fec4aba8b056615da62c, type: 3}
+  - {fileID: 8300000, guid: 3d922cf9cf009244c8753e22ca91c00e, type: 3}
   heavyHitClips:
-  - {fileID: 8300000, guid: b026053867c97074588c3b3f1c9676b9, type: 3}
-  - {fileID: 8300000, guid: 458b34db2784bfa49bbfa08e3f3323e8, type: 3}
-  - {fileID: 8300000, guid: a52a1dea467dc2a4183cca52ac781e87, type: 3}
-  - {fileID: 8300000, guid: b41a4a1a6817b584793d37850c624eb4, type: 3}
+  - {fileID: 8300000, guid: 4f10b11a9aff0a343b3463840dd38efb, type: 3}
+  - {fileID: 8300000, guid: b6484047a55f91c41adde70095a90df3, type: 3}
+  - {fileID: 8300000, guid: 881e3d7955ae77c479fabf4cb360d5f8, type: 3}
+  - {fileID: 8300000, guid: aac593af93a1a6048965cf0f9857548c, type: 3}
   blockClips:
-  - {fileID: 8300000, guid: 0971e8d6d01182f40a63699e75f3eb48, type: 3}
-  - {fileID: 8300000, guid: 1a6351d56ebc9784e9adf85cd97e6bc1, type: 3}
-  - {fileID: 8300000, guid: fd29289e199f7aa41b57a4cd77bac3f4, type: 3}
-  - {fileID: 8300000, guid: c4e5caf42349a25408321ca3b3ff0c1b, type: 3}
-  - {fileID: 8300000, guid: c99cb3cbd93d2d44cbdaad204a26d40c, type: 3}
-  - {fileID: 8300000, guid: 76e74915bbe66f84480d05b0edce7fc5, type: 3}
+  - {fileID: 8300000, guid: f4f533417dae4ca41aa17602894a5432, type: 3}
+  - {fileID: 8300000, guid: aebf93f53cb070d4f8783276b7090d75, type: 3}
+  - {fileID: 8300000, guid: 881b4bbaff222894cbc9189100f4f7fd, type: 3}
+  - {fileID: 8300000, guid: 21c1728520093154386c1a0b9c6e4c2f, type: 3}
   swingClips:
-  - {fileID: 8300000, guid: 6a2036911f9b90642bcbdfc4f53181ff, type: 3}
-  - {fileID: 8300000, guid: 5d10780a0acf6a7459eb5a877d73a64d, type: 3}
-  - {fileID: 8300000, guid: ea8527bde284a524ca138667a47475a6, type: 3}
+  - {fileID: 8300000, guid: 6b09ab4da3cdcba42b02137562948fb0, type: 3}
+  - {fileID: 8300000, guid: 4dd4ab586f1ac2e43b95f1ca003c7f2d, type: 3}
+  - {fileID: 8300000, guid: d0f19d3ee2969f04eafbf6751f6bffe2, type: 3}
   dodgeClips:
   - {fileID: 8300000, guid: 278ea3a4ca821b143bfd3188d1f02198, type: 3}
   - {fileID: 8300000, guid: fb6e7686221f09a49acccf7c4ef4b18d, type: 3}
@@ -4175,9 +4186,9 @@ MonoBehaviour:
   - {fileID: 8300000, guid: b4082749f9398e34592c8eb111f6650a, type: 3}
   - {fileID: 8300000, guid: 3bbe6f562dad9db4d8a7f1866a85a840, type: 3}
   koClips:
-  - {fileID: 8300000, guid: a90f7bf9abeb54a46a331be76a9145a4, type: 3}
-  - {fileID: 8300000, guid: 734c40ac6a8127d4d8766a1dc2e6f8be, type: 3}
-  - {fileID: 8300000, guid: fbed312723aff114aa8c1377f7f915c7, type: 3}
+  - {fileID: 8300000, guid: a5a8fd23b64e310498b8979eecacb6a9, type: 3}
+  - {fileID: 8300000, guid: 6aa8ded7c72812a4285ea0f307accecc, type: 3}
+  - {fileID: 8300000, guid: 84f4a4c0e9538fd4ea7b3fd5b47caa68, type: 3}
   windupClips: []
   volume: 0.8
   stepDistance: 1.3

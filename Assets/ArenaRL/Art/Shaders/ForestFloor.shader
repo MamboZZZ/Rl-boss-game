@@ -40,6 +40,29 @@ Shader "ArenaRL/Clearing"
             TEXTURE2D(_Loam);
             TEXTURE2D(_LoamNormal);
             TEXTURE2D(_LoamARM);
+            float4 _ArenaPrints[8];
+
+            // Contact impulses in ground coordinates. The near footprint darkens dry
+            // loam, while the spreading wave disturbs the normal only in puddles.
+            float3 Footfalls(float2 world, float wet)
+            {
+                float3 signal=0;
+                [unroll] for(int j=0;j<8;++j)
+                {
+                    float4 stamp=_ArenaPrints[j];
+                    float age=_Time.y-stamp.z;
+                    float2 d=world-stamp.xy;
+                    float d2=dot(d,d);
+                    if (stamp.w<=0 || age<0 || age>1.3 || d2>.87) continue;
+                    float r=sqrt(d2+.00001);
+                    float weight=stamp.w*(1-smoothstep(.1,1.3,age));
+                    float front=r-age*.74;
+                    float wave=sin(front*63)*saturate(1-abs(front+.031)*7.1)*weight;
+                    signal.xy+=.21*wet*d/r*wave;
+                    signal.z+=weight*(.32*(1-smoothstep(.03,.19,r))+.13*wet*wave);
+                }
+                return signal;
+            }
 
             struct Attributes
             {
@@ -86,13 +109,16 @@ Shader "ArenaRL/Clearing"
                 half3 relief = lerp(gravel,leaves,cover);
                 half3 data = lerp(rough,humus,cover);
                 half3 G = normalize(i.normal);
-                half3 N = normalize(G*max(.44,relief.z) + half3(relief.x,0,relief.y)*(1-.69*wet));
+                float3 track = Footfalls(p,wet);
+                half3 N = normalize(G*max(.44,relief.z) + half3(relief.x,0,relief.y)*(1-.69*wet)
+                    + half3(track.x,0,track.y));
                 // Grass clumps and moss on the bank share the polar mesh with the flat soil.
                 N = normalize(lerp(G,N,saturate(1.7*G.y)));
                 half3 tint = lerp(half3(.81,.92,1.04),half3(.72,.75,.67),cover);
                 half3 albedo = lerp(sand,shade,cover)*tint;
                 float shaft = Canopy(i.world,GetMainLight().direction);
-                albedo *= (.63+.71*shaft)*(.80+.37*broad)*(1-.48*wet);
+                albedo *= (.52+.96*shaft)*(.77+.45*broad)*(1-.51*wet)*clamp(1-track.z,.57,1.1);
+                albedo *= lerp(half3(.77,.91,1.04),half3(1.13,1.025,.88),shaft);
 
                 InputData input = (InputData)0;
                 input.positionWS = i.world;
@@ -110,6 +136,7 @@ Shader "ArenaRL/Clearing"
                 s.normalTS = half3(0,0,1);
                 s.alpha = 1;
                 half3 c = UniversalFragmentPBR(input,s).rgb;
+                c += ImpactLight(i.world,N)*(albedo+.036h);
                 return half4(MixFog(c,i.fog),1);
             }
             ENDHLSL

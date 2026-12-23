@@ -1,12 +1,15 @@
-Hanae R11 | Ronin_r11.fbx, Textures/ and Materials/
+Hanae R12 | Ronin_r12.fbx, Textures/ and Materials/
 
 The active character uses the samurai rig and adapted in-place animations, a fitted
 head based on the Blender Studio Human Base Meshes, and project-specific geometry,
 surface maps and shading. See ArtSource/Ronin2/Hanae.md for the CC0 base mesh
-credit and ArtSource/Ronin2/R11.md for sources and rebuild instructions.
-The R11 changes use Blender and project code with AI assistance (Claude Code
-and Codex). Supplied screenshots guide the modelling. They are not shipped as
-textures or redistributed with this project.
+credit. ArtSource/Ronin2/R11.md records the original head and costume sources.
+See ArtSource/Ronin2/R12.md for the fitted hair, mantle, bracers, leather field
+equipment, sword fittings, secondary motion and rebuild instructions.
+The R11 work used Blender and project code with AI assistance (Claude Code and
+Codex). R12 was built in Blender and Unity with Codex assistance using the
+project's meshes and material library. The supplied reference screenshots are
+excluded from the game and source distribution.
 
 Skeleton and animation clips: based on Quaternius, "Universal Animation Library" [125] and "Universal Animation Library 2" [126]
   License: CC0 1.0 Universal (Public Domain Dedication) - https://creativecommons.org/publicdomain/zero/1.0/
@@ -17,6 +20,7 @@ Skeleton and animation clips: based on Quaternius, "Universal Animation Library"
 
 Actor and katana build scripts
   ArtSource/Ronin2/tools/r10_build.py --r11
+  ArtSource/Ronin2/tools/r12_outfit.py and r12_rig.py
   ArtSource/Ronin2/tools/ronin_export.py
 
 History of earlier assets

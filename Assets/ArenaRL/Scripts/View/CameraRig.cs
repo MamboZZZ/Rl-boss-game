@@ -42,15 +42,34 @@ namespace ArenaRL
         float yawOff, pitchOff, zoom = 1f, overviewYaw, yawSmooth;
         bool hasYaw, wasRunning;
         float aimYaw, aimPitch;                // Player vs AI mouse look
-        float shake, shakeT;
+        float shake, shakeT, punch;
+        FighterView framedActor;
+        float sweepRoom, sweepVelocity;
         Vector3 shakeDir = Vector3.up;
         Vector3 lastMouse;
         int fullMask;
+        float standardNear;
+        FighterView handOwner;
 
         void Awake()
         {
             cam = GetComponent<Camera>();
             fullMask = cam.cullingMask;
+            standardNear = cam.nearClipPlane;
+        }
+
+        void FirstPersonHands(Fighter owner)
+        {
+            if (owner && handOwner && handOwner.gameObject == owner.gameObject) return;
+            if (handOwner) handOwner.ShowHands(false);
+            handOwner = owner ? owner.GetComponent<FighterView>() : null;
+            if (handOwner) handOwner.ShowHands(true);
+            cam.nearClipPlane = handOwner ? .088f : standardNear;
+        }
+
+        void OnDisable()
+        {
+            if (cam && handOwner) FirstPersonHands(null);
         }
 
         [HideInInspector] public Material forestMargin;
@@ -123,8 +142,18 @@ namespace ArenaRL
             {
                 shakeT += dt;
                 float a = shake * shake;
-                cam.transform.position += shakeDir * (a * 0.45f * Mathf.Cos(shakeT * Mathf.PI * 2f * 14f));
-                shake = Mathf.MoveTowards(shake, 0f, dt * 2.5f);
+                float kick = Mathf.Cos(shakeT * Mathf.PI * 2f * 7.5f);
+                float rise = Mathf.Sin(shakeT * Mathf.PI * 2f * 5f);
+                float amount = kind == CameraView.FirstPerson ? .35f : 1f;
+                cam.transform.position += amount*a*(shakeDir*(.24f*kick)+Vector3.up*(.07f*rise));
+                shake = Mathf.MoveTowards(shake, 0f, dt * 2.1f);
+            }
+            // A short push of the lens towards the blow, at most about 1.6 degrees and gone in 0.15 s (proposed).
+            // Place() sets the field of view again on every frame, so nothing can add up.
+            if (punch > 0f)
+            {
+                if (!match.InMenu) cam.fieldOfView -= (PlayerMode && kind == CameraView.FirstPerson ? 2.4f : 5.2f) * punch;
+                punch = Mathf.MoveTowards(punch, 0f, dt * 1.9f);
             }
         }
 
@@ -134,6 +163,7 @@ namespace ArenaRL
             shake = Mathf.Clamp01(Mathf.Max(shake, amount * 2f));
             shakeDir = direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.up;
             shakeT = 0f;
+            punch = Mathf.Max(punch, Mathf.Min(amount, .31f));
         }
 
         void PlayerLook(bool paused)
@@ -282,6 +312,8 @@ namespace ArenaRL
 
         void Place(float dt)
         {
+            if (handOwner && (match.InMenu || target < 0 || kind != CameraView.FirstPerson))
+                FirstPersonHands(null);
             float k = 1f - Mathf.Exp(-10f * dt);
             if (match.InMenu)
             {
@@ -311,11 +343,14 @@ namespace ArenaRL
 
             if (kind == CameraView.FirstPerson)
             {
+                if (hide >= 0) FirstPersonHands(f);
                 cam.cullingMask = hide >= 0 ? fullMask & ~(1 << hide) : fullMask;
                 cam.fieldOfView = 75f;
                 float yawFp = mouse ? aimYaw : f.RenderRotation.eulerAngles.y + yawOff;
                 float pitchFp = mouse ? aimPitch : 5f + pitchOff;
-                cam.transform.position = fp + Vector3.up * 0.82f + Quaternion.Euler(0f, yawFp, 0f) * Vector3.forward * 0.15f;
+                // The eyes sit below the top of the tied hair. Keep the grip in the
+                // lower frame without changing the player's aim or the combat facing.
+                cam.transform.position = fp + Vector3.up * .486f - Quaternion.Euler(0f, yawFp, 0f) * Vector3.forward * .091f;
                 cam.transform.rotation = Quaternion.Euler(pitchFp, yawFp, 0f);
                 return;
             }
@@ -323,7 +358,20 @@ namespace ArenaRL
             cam.cullingMask = fullMask;
             cam.fieldOfView = 60f;
             // Lower the horizon and frame the feet at neutral zoom. Side/first-person retain the review optics.
-            if (!side) cam.fieldOfView = 46f;
+            if (!side)
+            {
+                // Ease out over a whole cut, with enough room to see both ends.
+                // Lock the aim and leave the first-person lens untouched.
+                if (!framedActor || framedActor.gameObject!=f.gameObject || MatchManager.Seeking)
+                {
+                    framedActor=f.GetComponent<FighterView>();
+                    sweepRoom=sweepVelocity=0;
+                }
+                float room=framedActor ? framedActor.SweepWeight*(f.AttackIsHeavy ? 1.19f : 1) : 0;
+                if (dt>0 && Time.timeScale>0)
+                    sweepRoom=Mathf.SmoothDamp(sweepRoom,room,ref sweepVelocity,room>sweepRoom ? .12f : .28f,8,dt);
+                cam.fieldOfView = 46f+1.4f*sweepRoom;
+            }
             Vector3 pivot = fp + Vector3.up * (followHeight - .73f);
             if (side)
             {
@@ -359,7 +407,7 @@ namespace ArenaRL
 
             var aim = Quaternion.Euler(pitchDeg, yaw, 0);
             float distance = followDistance * zoom;
-            var desired = pivot + aim * new Vector3(shoulderOffset * 3.25f * zoom, 0, -distance * .755f);
+            var desired = pivot + aim * new Vector3(shoulderOffset * 3.25f * zoom, 0, -distance * .755f - .265f * sweepRoom * zoom);
             // Lift as the boom crosses the perimeter so that the foreground rope drops
             // below the feet. The mouse still controls yaw and pitch at the wall.
             float nearRope = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(6.2f, match.config.arenaRadius, Flat(fp).magnitude));

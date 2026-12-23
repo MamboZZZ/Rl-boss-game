@@ -33,11 +33,17 @@ namespace ArenaRL.EditorTools
             var hot = new Color(1.8f, 1.8f, 1.8f, 1f);
             var star = ArenaDecor.Fx("Fx_Star", Tex("fx_star"), new Color(2.2f, 2.2f, 2.2f, 1f));
             var spark = ArenaDecor.Fx("Fx_Spark", Tex("fx_spark"), new Color(3.2f, 3.2f, 3.2f, 1f));
+            spark.shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/ForgeSpark.shader");
+            EditorUtility.SetDirty(spark);
             var ring = ArenaDecor.Fx("Fx_Ring", Tex("fx_ring"), hot);
             var slash = ArenaDecor.Fx("Fx_Slash", Tex("fx_slash"), new Color(2.2f, 2.2f, 2.2f, 1f));
             var shard = ArenaDecor.Fx("Fx_Shard", Tex("fx_shard"), hot);
             var puff = ArenaDecor.Fx("Fx_Puff", Tex("fx_puff"), Color.white);        // dust must not bloom
+            puff.shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/Loam.shader");
+            EditorUtility.SetDirty(puff);
             var leaf = ArenaDecor.Fx("Fx_Leaf", Tex("fx_leaf"), Color.white);
+            leaf.shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/LeafFall.shader");
+            EditorUtility.SetDirty(leaf);
             AssetDatabase.SaveAssets();
 
             var scene = EditorSceneManager.GetActiveScene();

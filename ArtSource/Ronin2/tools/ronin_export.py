@@ -103,7 +103,7 @@ def build():
     return base
 
 
-def export(path, sample_step=1.0):
+def export(path, sample_step=1.0, extra_meshes=()):
     ronin = build()
     for a in list(bpy.data.actions):
         if a.name not in CLIPS:
@@ -114,7 +114,7 @@ def export(path, sample_step=1.0):
         for c in pb.constraints:
             if c.name.startswith("grip_"):
                 c.mute = True
-    objs = [rig, ronin, bpy.data.objects["Katana"], bpy.data.objects["Saya"]]
+    objs = [rig, ronin, bpy.data.objects["Katana"], bpy.data.objects["Saya"], *extra_meshes]
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
     for o in objs:

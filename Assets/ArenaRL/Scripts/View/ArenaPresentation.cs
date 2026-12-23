@@ -73,6 +73,13 @@ namespace ArenaRL
             volume.priority = 100;
             volume.isGlobal = true;
             bloom = volume.profile.Add<Bloom>(false);
+            var grade = volume.profile.Add<ColorAdjustments>(false);
+            grade.contrast.Override(8f);
+            grade.saturation.Override(-3f);
+            grade.postExposure.Override(.16f);
+            var vignette = volume.profile.Add<Vignette>(false);
+            vignette.intensity.Override(.205f);
+            vignette.smoothness.Override(.42f);
             if (verge && GameObject.Find("ForestArena"))
             {
                 groundCover = new ForestGrowth().Plant(verge,root.transform);
@@ -150,7 +157,7 @@ namespace ArenaRL
             Shader.SetGlobalFloat("_RoninSkin",value.skin);
             Shader.SetGlobalFloat("_RoninPelt",value.pelt);
             RenderSettings.fogDensity = value.air == 0 ? .026f : initialFog;
-            bloom.intensity.Override(value.glow == 0 ? 0 : .42f);
+            bloom.intensity.Override(value.glow == 0 ? 0 : .32f);
             Shader.SetGlobalFloat("_ForestDensity",value.plants == 0 ? .17f : value.plants == 1 ? .61f : 1f);
             Shader.SetGlobalFloat("_ForestWind",value.wind);
             Shader.SetGlobalFloat("_ForestSteps",value.air == 2 ? 36f : 16f);

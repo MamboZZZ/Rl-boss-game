@@ -118,21 +118,71 @@ namespace ArenaRL
             }
         }
 
+        // Dry leaves on the ground: two in three a pointed oval folded along its rib, the others a maple with seven
+        // lobes. Both have a stalk and a rim that curls off the soil. Shapes and colours are (proposed).
+        static readonly float[] Oval = { .16f,.255f, .38f,.37f, .61f,.31f, .82f,.165f };    // place along the rib, half width
+        static readonly float[] Lobes = { -138,.46f, -94,.76f, -47,.94f, 0,1, 47,.94f, 94,.76f, 138,.46f };   // angle, length
         void Leaf(Vector3 p, float a, float radius)
         {
             threshold=Next(.01f,.86f);
             Vector3 d = Radial(a);
-            Vector3 side = Vector3.Cross(d,Up)*radius;
-            start=Color.Lerp(new Color(.316f,.133f,.033f),new Color(.446f,.303f,.089f),Next());
-            tip=Color.Lerp(new Color(.91f,.54f,.137f),new Color(.745f,.267f,.091f),Next())*Next(.49f,1);
-            int i=verts.Count;
-            Add(p-d*radius,.34f,0,0);
-            Add(p-side*.46f,.56f,0,-1);
-            Add(p+Up*.007f,.82f,0,0);
-            Add(p+side*.56f,.6f,0,1);
-            Add(p+d*radius+Up*Next(.002f,.016f),1,0,0);
-            Tri(i,i+1,i+2); Tri(i,i+2,i+3);
-            Tri(i+1,i+4,i+2); Tri(i+2,i+4,i+3);
+            Vector3 side = Vector3.Cross(d,Up);
+            bool maple = Next()<.34f;
+            start = maple ? Color.Lerp(new Color(.37f,.12f,.085f),new Color(.49f,.245f,.13f),Next())
+                : Color.Lerp(new Color(.36f,.26f,.175f),new Color(.52f,.42f,.285f),Next());
+            tip = (maple ? Color.Lerp(new Color(.61f,.19f,.125f),new Color(.73f,.385f,.2f),Next())
+                : Color.Lerp(new Color(.55f,.375f,.23f),new Color(.71f,.59f,.39f),Next()))*Next(.6f,1.05f);
+            float fold = Next(.06f,.42f), curl = Next(.02f,.3f), size = radius*(maple ? 1.06f : 2.05f);
+            int hub = verts.Count;
+            if (maple)
+            {
+                Vector3 At(float angle, float reach, float lift)
+                {
+                    var way = Quaternion.AngleAxis(angle,Up)*d;
+                    return p+way*(reach*size)+Up*(size*(lift+curl*reach*reach));
+                }
+                Add(p,.2f,0,0);
+                Add(At(-172,.13f,0),.3f,0,-1);
+                for (int k=0; k<Lobes.Length; k+=2)
+                {
+                    float turn = Lobes[k]+Next(-5,5), reach = Lobes[k+1]*Next(.88f,1.08f);
+                    float next = k+2<Lobes.Length ? (Lobes[k]+Lobes[k+2])*.5f : 172;
+                    Add(At(turn-10.5f,reach*.6f,fold*.2f),.7f,0,-1);
+                    Add(At(turn,reach,0),1,0,0);
+                    Add(At(turn+10.5f,reach*.6f,fold*.2f),.7f,0,1);
+                    Add(At(next,k+2<Lobes.Length ? .3f*Mathf.Min(reach,.9f) : .13f,0),.42f,0,1);
+                }
+                for (int k=hub+1; k+1<verts.Count; k++) Tri(hub,k,k+1);
+            }
+            else
+            {
+                Vector3 At(float along, float across) => p+d*((along-.5f)*size)+side*(across*size)
+                    +Up*(size*(Mathf.Abs(across)*fold+curl*(along-.4f)*(along-.4f)));
+                Add(At(0,0),.1f,0,0);
+                for (int k=0; k<Oval.Length; k+=2)
+                {
+                    float uneven = Next(.88f,1.09f);
+                    Add(At(Oval[k],-Oval[k+1]*uneven),.68f,0,-1);
+                    Add(At(Oval[k]+.03f,0),.34f,0,0);
+                    Add(At(Oval[k],Oval[k+1]*(1.97f-uneven)),.76f,0,1);
+                }
+                Add(At(1,0),1,0,0);
+                Tri(hub,hub+1,hub+2); Tri(hub,hub+2,hub+3);
+                for (int k=hub+1; k+3<verts.Count-1; k+=3)
+                {
+                    Tri(k,k+3,k+4); Tri(k,k+4,k+1);
+                    Tri(k+1,k+4,k+5); Tri(k+1,k+5,k+2);
+                }
+                int end = verts.Count-1;
+                Tri(end-3,end,end-2); Tri(end-2,end,end-1);
+            }
+            // The stalk continues the rib backwards and bends to one side.
+            int stem = verts.Count;
+            var root = maple ? p : p-d*(.5f*size);
+            Add(root-side*(size*.016f),.1f,0,0);
+            Add(root+side*(size*.016f),.1f,0,0);
+            Add(root-d*(size*Next(.3f,.52f))+side*(size*Next(-.13f,.13f))+Up*(size*.05f),.3f,0,0);
+            Tri(stem,stem+1,stem+2);
         }
 
         internal Mesh Plant(Material material, Transform parent)

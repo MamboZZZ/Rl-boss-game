@@ -18,7 +18,7 @@ Shader "ArenaRL/Understory"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Clearing.hlsl"
-            float _ForestDensity, _ForestWind;
+            float _ForestDensity;
             struct Attributes
             {
                 float3 positionOS : POSITION;

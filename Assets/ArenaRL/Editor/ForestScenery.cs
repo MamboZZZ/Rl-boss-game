@@ -41,7 +41,7 @@ namespace ArenaRL.EditorTools
         {
             bool bough = key == "Cedar" || key == "CedarLight";
             bool bark = key == "Bark" || key == "Wood";
-            bool weathered = key == "Vermilion" || key.StartsWith("Stone");
+            bool weathered = key == "Vermilion";              // stones get ArenaRL/Fieldstone from ForestSurfaces.Bind
             bool soil = key.StartsWith("Earth");
             var color = Color.Lerp(baseColor.grayscale * Color.white, baseColor, .55f);
             if (soil) color = new Color(.72f, .71f, .695f);
@@ -58,11 +58,13 @@ namespace ArenaRL.EditorTools
             if (map != null) m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/ArenaRL/Art/Forest/{map}.tga"));
             if (bough)
             {
+                m.shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/Cedar.shader");
                 m.SetFloat("_AlphaClip", 1);
                 m.SetFloat("_Cutoff", .39f);
                 m.SetFloat("_Cull", 0);
                 m.SetOverrideTag("RenderType", "TransparentCutout");
-                m.EnableKeyword("_ALPHATEST_ON");
+                m.DisableKeyword("_ALPHATEST_ON");
+                EditorUtility.SetDirty(m);
                 m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
             }
             return m;

@@ -69,6 +69,8 @@ namespace ArenaRL.EditorTools
             if (!twist || ShaderUtil.ShaderHasError(twist)) throw new InvalidOperationException("Invalid cord shader");
             var cloth = AssetDatabase.LoadAssetAtPath<Shader>(Root+"Art/Shaders/ShrineBanner.shader");
             if (!cloth || ShaderUtil.ShaderHasError(cloth)) throw new InvalidOperationException("Invalid banner shader");
+            var rock = AssetDatabase.LoadAssetAtPath<Shader>(Root+"Art/Shaders/Fieldstone.shader");
+            if (!rock || ShaderUtil.ShaderHasError(rock)) throw new InvalidOperationException("Invalid stone shader");
             var materials = forest.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials)
                 .Where(m => m && m.name.StartsWith("Forest_")).Distinct();
             foreach (var mat in materials)
@@ -104,6 +106,11 @@ namespace ArenaRL.EditorTools
                         mat.shader=cloth;
                         mat.SetColor("_BaseColor",mat.name=="Forest_BlueCloth" ?
                             new Color(.13f,.24f,.464f) : new Color(.544f,.128f,.081f));
+                        break;
+                    case "Forest_Stone":
+                    case "Forest_StoneDark":
+                        mat.shader=rock;
+                        mat.SetTexture("_BaseMap",null);
                         break;
                     case "Forest_Rope":
                         mat.shader=twist;

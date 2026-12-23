@@ -16,7 +16,6 @@ Shader "ArenaRL/ShrineBanner"
         CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor;
         CBUFFER_END
-        float _ForestWind;
         struct Varyings
         {
             float4 pos:SV_POSITION;

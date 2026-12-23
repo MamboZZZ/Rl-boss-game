@@ -269,7 +269,14 @@ namespace ArenaRL
             guide.RegisterCallback<GeometryChangedEvent>(_ =>
                 guide.style.visibility = menuLayer.resolvedStyle.width >= 1440f ? Visibility.Visible : Visibility.Hidden);
 
-            menuCard.Add(Text("ARENA", "title"));
+            var heading = new VisualElement();
+            heading.AddToClassList("crest-row");
+            var crest = new VisualElement { pickingMode = PickingMode.Ignore };
+            crest.AddToClassList("crest");
+            crest.generateVisualContent += PaintCrest;
+            heading.Add(crest);
+            heading.Add(Text("ARENA", "title"));
+            menuCard.Add(heading);
             menuCard.Add(Text("1v1 boss AI testbed: self-play RL vs hand-authored bots", "subtitle"));
 
             menuCard.Add(Text("MODE", "section"));
@@ -516,6 +523,37 @@ namespace ArenaRL
 
         // ---------- HUD ----------
 
+        // Six brass leaves repeat the clasp on the back of the coat. Draw at the
+        // current panel scale so the menu does not need another raster atlas.
+        static void PaintCrest(MeshGenerationContext context)
+        {
+            var ink = context.painter2D;
+            var rect = context.visualElement.contentRect;
+            var c = rect.center;
+            float r = Mathf.Min(rect.width,rect.height)*.46f;
+            ink.strokeColor = new Color(.86f,.71f,.45f);
+            ink.lineWidth = 1.45f;
+            ink.BeginPath();
+            ink.Arc(c,r,0f,360f);
+            ink.Stroke();
+            ink.BeginPath();
+            ink.Arc(c,r*.26f,0f,360f);
+            ink.Stroke();
+            for (int i=0;i<6;++i)
+            {
+                float angle = i*Mathf.PI/3;
+                var u = r*new Vector2(Mathf.Sin(angle),Mathf.Cos(angle));
+                var w = new Vector2(-u.y,u.x);
+                ink.BeginPath();
+                ink.MoveTo(c+u*.21f);
+                ink.LineTo(c+u*.55f+w*.18f);
+                ink.LineTo(c+u*.91f);
+                ink.LineTo(c+u*.52f-w*.13f);
+                ink.ClosePath();
+                ink.Stroke();
+            }
+        }
+
         void BuildHud()
         {
             hud = Layer("layer");
@@ -544,8 +582,18 @@ namespace ArenaRL
             trail = new VisualElement(); trail.AddToClassList("hp-trail");
             fill = new VisualElement(); fill.AddToClassList("hp-fill"); fill.AddToClassList(left ? "blue" : "red");
             bar.Add(trail); bar.Add(fill);
+            for (int i=1;i<4;i++)
+            {
+                var tick = new VisualElement { pickingMode = PickingMode.Ignore };
+                tick.AddToClassList("hp-mark");
+                tick.style.left = Length.Percent(25*i);
+                bar.Add(tick);
+            }
             hp = Text("", "hptext");
-            card.Add(name); card.Add(brain); card.Add(bar); card.Add(hp);
+            var row = new VisualElement();
+            row.AddToClassList("fighter-line");
+            row.Add(name); row.Add(brain); row.Add(hp);
+            card.Add(row); card.Add(bar);
             return card;
         }
 

@@ -41,6 +41,7 @@ Shader "ArenaRL/Hanae"
             #define _NORMALMAP 1
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Clearing.hlsl"
 
             float _RoninSkin, _RoninPelt;
             struct Attributes
@@ -123,12 +124,14 @@ Shader "ArenaRL/Hanae"
                     half shine = pow(nh,504.0h);
                     half3 kicker = normalize(V + .26h*across + .19h*upper);
                     half glint = pow(saturate(dot(N,kicker)),1052.0h);
-                    c = albedo*(.22h + .229h*sky + .324h*key*saturate(nk) + .24h*lower*iris);
+                    c = albedo*(.265h + .274h*sky + .373h*key*saturate(nk) + .24h*lower*iris);
+                    c *= lerp(half3(1,.97h,.95h),half3(.95h,.985h,1.05h),iris);
                     c += half3(.013h,.012h,.011h)*iris;
                     half skyGlint = pow(saturate(dot(N,normalize(V+.23h*upper-.071h*across))),1130.0h);
                     c += key*(1.17h*shine+.026h*pow(nh,44.0h)) + edge*(.43h*glint+.06h*rim+.61h*skyGlint);
                     half2 glintUV = (eye - half2(-.061h,.056h)) * half2(42,71);
-                    c += key*.60h*exp2(-1.21h*dot(glintUV,glintUV));
+                    c += key*.87h*exp2(-1.21h*dot(glintUV,glintUV));
+                    c += edge*.064h*iris*pow(saturate(dot(N,normalize(V+upper*.35h))),22.0h);
                 #elif defined(_RONIN_FUR)
                     // Soft transmission through the tips and a broad reflection
                     // orthogonal to the strand. Do not shade each card as a rigid plate.
@@ -140,7 +143,8 @@ Shader "ArenaRL/Hanae"
                     half3 baseLight = .48h*sky + (.43h+.46h*max(0,dot(P,K)))*key;
                     c = albedo * (baseLight + (.14h+.39h*sunWrap)*daylight) * (.83h+.37h*card);
                     c += albedo*(.22h*strand*key+.43h*backLight*daylight*card)*_RoninPelt;
-                    c += edge*.043h*card*rim*_RoninPelt;
+                    half guard=pow(saturate(1-dot(B,normalize(V+back))*dot(B,normalize(V+back))),14);
+                    c += (.085h*edge*rim+.096h*guard*half3(1,.83h,.63h)*albedo)*card*_RoninPelt;
                 #elif defined(_RONIN_HAIR)
                     // Two anisotropic lobes shifted along the strand, plus grazing transmission.
                     half fibre = dot(albedo,half3(.28h,.62h,.10h));
@@ -159,7 +163,9 @@ Shader "ArenaRL/Hanae"
                     half grain = saturate(.37h+3.9h*fibre+.81h*(smooth-.34h));
                     c += half3(.042h,.041h,.042h)*grain*pow(saturate(1-bt*bt),18.0h)*saturate(dot(N,upper)+.22h);
                     c += half3(.045h,.043h,.045h)*satin*smooth*(.21h+.79h*saturate(dot(N,upper)+.18h));
-                    c += .073h*edge*rim + .023h*key*pow(nh,15.0h) + half3(.0144h,.0150h,.0161h);
+                    half warmBand = pow(saturate(1-bt2*bt2),51.0h)*grain;
+                    c += (.016h+.088h*warmBand)*saturate(dot(G,back))*half3(1,.82h,.61h);
+                    c += .098h*edge*rim + .021h*key*pow(nh,15.0h) + half3(.0094h,.0097h,.0101h);
                 #else
                     // Local, channel-dependent diffuse wrap. Thickness, cavity and lip coverage
                     // come from the fitted surface. Specular stays on the pore normal.
@@ -177,21 +183,26 @@ Shader "ArenaRL/Hanae"
                     half eyes = front*(1-smoothstep(9,21,abs(h-1537)))*smoothstep(11,26,acrossFace);
                     half malar = front*(1-smoothstep(7,29,abs(h-1489)))*smoothstep(13,33,acrossFace);
                     half tip = front*(1-smoothstep(5,16,abs(h-1505)))*(1-smoothstep(4,16,acrossFace));
-                    cavity*=1-.339h*bangs-.174h*eyes;
+                    // Feather the warm cheek colour beneath the socket and retain the lid edge.
+                    half blush = front*(1-smoothstep(7,29,abs(h-1514)))*smoothstep(16,39,acrossFace);
+                    half red = saturate(albedo.r-albedo.g*1.38h);
+                    albedo += half3(-.175h,.267h,.129h)*red*blush;
+                    albedo += half3(.034h,.032h,.026h)*eyes;
+                    cavity*=1-.291h*bangs-.083h*eyes;
                     half3 wrap = scattering*half3(.24h,.17h,.13h)+thickness*half3(.54h,.21h,.12h);
                     half3 soft = saturate((dot(G,K)+wrap)/(1+wrap));
                     half3 sunWrap = saturate((dot(G,sun.direction)+wrap)/(1+wrap));
                     half occlusion = saturate(.866h + .185h*dot(G,upper))*cavity;
                     half3 bounce = .29h*sky + half3(.201h,.192h,.198h);
                     bounce += malar*half3(.311h,.309h,.327h) + tip*half3(.19h,.193h,.177h);
-                    half3 diffuse = bounce + .997h*key*soft + .189h*daylight*sunWrap;
+                    half3 diffuse = bounce + .871h*key*soft + .221h*daylight*sunWrap;
                     diffuse += lip*half3(.329h,.268h,.242h);
                     // Soften the thin rim where both lip margins meet.
                     half mouthSeam = front*(1-smoothstep(19,25,acrossFace))*(1-smoothstep(.4,2.2,abs(h-1466.7)));
                     c = albedo*diffuse*occlusion;
                     c += half3(.136h,.034h,.029h)*thickness*saturate(1-abs(nk)*1.84h)*albedo.r;
                     half oil = saturate((smooth-.255h)*4.3h);
-                    half lobe = pow(nh,33.0h)*.063h + pow(nh,119.0h)*oil*.182h;
+                    half lobe = pow(nh,33.0h)*.055h + pow(nh,119.0h)*oil*.154h;
                     half lipCorner = front*smoothstep(9,19,acrossFace)*(1-smoothstep(21,29,acrossFace))*(1-smoothstep(2,7,abs(h-1466)));
                     half mouth = front*(1-smoothstep(18,26,acrossFace))*(1-smoothstep(5,14,abs(h-1465)));
                     half3 lipH = normalize(V + .393h*upper + .111h*across);
@@ -211,10 +222,19 @@ Shader "ArenaRL/Hanae"
                     c += (1-lipCorner)*.066h*daylight*pow(saturate(dot(N,normalize(sun.direction+V))),42.0h);
                     c = lerp(c,albedo*half3(.97h,.82h,.76h),mouthSeam*.38h);
                     c = lerp(c,albedo*half3(.53h,.455h,.43h),lipCorner*.48h);
+                    // Fine detail fades below the pixel footprint of the face.
+                    float2 skinUV=i.uv*float2(530,260);
+                    float grainFade=1-smoothstep(.45,1.53,length(fwidth(skinUV)));
+                    float pores=WoodlandNoise(skinUV*1.47)-.5;
+                    float fleck=WoodlandNoise(skinUV*.63 + 3.1);
+                    half spots=smoothstep(.84,.98,fleck+.22*pores)*blush;
+                    c *= 1 + grainFade*(.058*pores-.161*spots);
+                    c += edge*.042h*saturate(dot(N,back))*saturate(.5h+nv);
                     // Submerged surfaces have no sky or forehead highlights.
                     if (i.uv.y<.019 && i.uv.x<.041)
                         c = i.uv.x>.013 ? lerp(half3(.71h,.622h,.54h),albedo, .46h)*lerp(.65h,1.14h,saturate(dot(G,K))) : albedo*.56h;
                 #endif
+                c+=ImpactLight(i.world,N)*(.021h+albedo*.34h);
                 return half4(MixFog(c+_EmissionColor.rgb, i.fog),coverage);
             }
             ENDHLSL

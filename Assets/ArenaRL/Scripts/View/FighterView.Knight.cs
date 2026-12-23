@@ -79,9 +79,6 @@ namespace ArenaRL
         [Tooltip("Turn of the imported model about the vertical (degrees): 180, the rig faces +Y in Blender.")]
         public float modelYaw = 180f;
         Quaternion kRefPelvis = Quaternion.identity;                 // idle pelvis at t = 0, in the model's space
-        // Slash streak tilt per combo step (degrees about the forward axis; 0 = flat right-to-left, 35 = from upper right
-        // down to lower left, 215 = from lower left up to upper right). N4 is a thrust: no streak, only the tip trail.
-        static readonly float[] ComboSlashTilt = { 35f, 215f, 5f, float.NaN };
         // Quickstep clips (D-026, samurai_steps.py): forward, back, left, right; low stance, no roll. The dodge plays the clip
         // up to stepDodgeEnd (push-off to the low point), then it runs on to stepEnd (back in the stance) while it fades out.
         static readonly string[] StepClips = { "Katana_StepF", "Katana_StepB", "Katana_StepL", "Katana_StepR" };
@@ -94,8 +91,29 @@ namespace ArenaRL
         Vector3 lastRenderPosition;
         bool trackedMotion;
         Material kOutlineMat;
+        Vector3 localContact = new Vector3(0,.3f,.18f);
+        static readonly int ContactWS = Shader.PropertyToID("_ContactWS");
+        internal void ContactAt(Vector3 point)
+        {
+            if (!kOutlineMat || !interp) return;
+            localContact = interp.InverseTransformPoint(point);
+            kOutlineMat.SetVector(ContactWS,point);
+        }
         SkinnedMeshRenderer kSkin;
+        SkinnedMeshRenderer wrists;
+        internal SkinnedMeshRenderer ActorSkin => kSkin;
+        internal Vector3 HipPosition => kBodyBone ? kBodyBone.position : transform.position;
+        internal float FallAge => deadTime;
+
+        internal void ShowHands(bool visible)
+        {
+            if (wrists) wrists.enabled = visible;
+            if (visible) FitSleeves();
+        }
         Renderer kSwordR;
+        Transform scabbard;
+        Vector3 scabbardEnd;
+        Quaternion scabbardRest;
         Material kBladeMat;                          // the material tinted by combat state: "*Blade*" if the sword has one, else the first
         Material[] kMats;
         Color[] kBaseColors;
@@ -104,7 +122,7 @@ namespace ArenaRL
         PlayableGraph graph;
         AnimationMixerPlayable baseMix, stepMix, comboMix;
         AnimationLayerMixerPlayable layers;
-        AnimationClipPlayable pIdle, pRun, pWalk, pDeath, pJump, pHold, pHeavy, pBlock, pStagger, pAbsorb, pFlinch;
+        AnimationClipPlayable pIdle, pRun, pWalk, pDeath, pHold, pHeavy, pBlock, pStagger, pAbsorb, pFlinch;
         float evadePhase, guardTime, absorbTime = 1f, travel, strideBlend, sprintBlend, stopTime = 1f, stopPower;
         bool wasDodge;
         Vector3 travelDirection, brakeDirection;
@@ -121,6 +139,7 @@ namespace ArenaRL
 
         void BuildKnight()
         {
+            f.HitLanded += OnStrike;
             int hide = firstPersonHideLayer >= 0 ? firstPersonHideLayer : gameObject.layer;
             int show = gameObject.layer;
             root = Node("View", interp, new Vector3(0f, -1f, 0f));   // feet
@@ -130,16 +149,41 @@ namespace ArenaRL
             kModel = go.transform;
             kModel.localRotation = Quaternion.Euler(0f, modelYaw, 0f);    // samurai 180: its rig faces +Y in Blender, so it imports facing back
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Destroy(c);
-            kSkin = go.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var skins = go.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            kSkin = System.Array.Find(skins, skin => skin.name != "WristView");
+            wrists = System.Array.Find(skins, skin => skin.name == "WristView");
+            if (wrists)
+            {
+                // This view shares the body's animated bones. Draw it only for the
+                // camera that culls this body. The katana is already on the visible layer.
+                wrists.enabled = false;
+                wrists.gameObject.layer = show;
+                wrists.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
             kSkin.updateWhenOffscreen = true;
             kSkin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             kSkin.gameObject.layer = hide;
-            float h = Mathf.Max(0.01f, kSkin.bounds.size.y);           // bind pose height
+            // The imported animated bounds grow with the new pauldrons. Keep the measured
+            // R11 scale on this skeleton so accessories cannot change strides or the grip.
+            const float hanaeHeight = 1.95f / 1.1053f;
+            bool hanae = knightModel.name == "Ronin_r12" || knightModel.name == "Ronin_r11";
+            float h = hanae ? hanaeHeight : Mathf.Max(.01f, kSkin.bounds.size.y);
             kModel.localScale = Vector3.one * (knightHeight / h);
 
             // Per-fighter copies of the URP Lit materials (made once here; the colours below are set on them without
             // allocating). Copies rather than a MaterialPropertyBlock, so the SRP Batcher still batches them.
             kMats = kSkin.materials;
+            if (wrists)
+            {
+                var slots = wrists.sharedMaterials;
+                for (int i=0; i<slots.Length; ++i)
+                {
+                    string surface = slots[i].name + " (Instance)";
+                    var match = System.Array.Find(kMats, m => m.name == surface);
+                    if (match) slots[i] = match;
+                }
+                wrists.sharedMaterials = slots;
+            }
             kBaseColors = new Color[kMats.Length];
             kIsArmor = new bool[kMats.Length];
             kArmorShade = new float[kMats.Length];
@@ -177,10 +221,11 @@ namespace ArenaRL
             kBodyBone = Bone(legRootBone); kHips = Bone(counterBone);
             kFootL = Bone(footLBone); kFootR = Bone(footRBone);
             kSpine3 = Bone("spine_03"); kHead = Bone("Head");
+            if (springBones && Bone("sleeve_l")) BindLooseParts(Bone);
 
             var clips = KnightClips();
 
-            // ---- animation graph: base layer (idle / run / walk / quickstep / death / victory jump) + upper-body layers:
+            // ---- animation graph: base layer (idle / run / walk / quickstep / death) + upper-body layers:
             // two-handed hold, light combo N1-N4, heavy, block, stagger (katana clips, D-025, D-026) ----
             var anim = go.GetComponent<Animator>(); if (anim == null) anim = go.AddComponent<Animator>();
             anim.runtimeAnimatorController = null;
@@ -188,15 +233,14 @@ namespace ArenaRL
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             graph = PlayableGraph.Create(name + "_Knight");
             graph.SetTimeUpdateMode(DirectorUpdateMode.Manual);
-            baseMix = AnimationMixerPlayable.Create(graph, 6);
+            baseMix = AnimationMixerPlayable.Create(graph, 5);
             pIdle = Clip(clips, "Idle_swordRight", baseMix, 0);
             pRun = Clip(clips, "Run_swordRight", baseMix, 1);
             stepMix = AnimationMixerPlayable.Create(graph, 4);          // four quickstep directions, blended by dash direction
             for (int i = 0; i < 4; i++) pStep[i] = Clip(clips, StepClips[i], stepMix, i);
             graph.Connect(stepMix, 0, baseMix, 2);
             pDeath = Clip(clips, "Death", baseMix, 3);
-            pJump = Clip(clips, "Jump", baseMix, 4);
-            pWalk = Clip(clips, "Walking", baseMix, 5);
+            pWalk = Clip(clips, "Walking", baseMix, 4);
             layers = AnimationLayerMixerPlayable.Create(graph, 8);
             graph.Connect(baseMix, 0, layers, 0);
             layers.SetInputWeight(0, 1f);
@@ -241,6 +285,12 @@ namespace ArenaRL
             // ---- katana: part of the model, on the weapon_r bone in Blender (samurai_katana.py); scabbard on the hip ----
             var katana = Bone("Katana");
             var saya = Bone("Saya");
+            if (saya && saya.TryGetComponent<MeshFilter>(out var cover))
+            {
+                scabbard = saya;
+                scabbardEnd = FarthestAlongLongAxis(cover.sharedMesh);
+                scabbardRest = saya.localRotation;
+            }
             if (saya != null) foreach (var r in saya.GetComponentsInChildren<Renderer>(true)) r.gameObject.layer = hide;
             if (katana != null)
             {
@@ -265,7 +315,7 @@ namespace ArenaRL
             // No shield (D-025): the katana blocks. Blocked hits flash the blade instead.
 
             if (showSlash && telegraphMaterial != null && smear == null) BuildSlash();   // angle set per attack in UpdateKnight
-            if (springBones)
+            if (springBones && loose == null)
             {
                 // Ponytail: light, swings wide. Lower haori panels: heavier, stiffer, limited so they do not swing into the legs
                 // (their upper bones are baked to clear the legs and stay as the clip has them). Values (proposed).
@@ -283,7 +333,9 @@ namespace ArenaRL
             BindExpression(Bone);
             all = root.GetComponentsInChildren<Renderer>(true);
             MeasureClips(go, clips);                                    // after the sword tip was found from the rest pose
+            BindSleeves(Bone);
             BindCarry(go, clips);
+            CalibrateEdge();
             var idleClip = Find(clips, "Idle_swordRight");
             if (upperFollowsRefPelvis && idleClip != null && kBodyBone != null)
             {
@@ -442,15 +494,173 @@ namespace ArenaRL
 
         static float Len(AnimationClipPlayable p) { var c = p.GetAnimationClip(); return c != null ? c.length : 1f; }
 
-        /// Clip time for an attack phase: wind-up, active and recovery map onto the clip's own measured phases.
-        static float AttackTime(CombatState s, float p, float windShape, float windEnd, float activeEnd, float end) =>
-            s == CombatState.Windup ? Mathf.Lerp(0f, windEnd, windShape)
-          : s == CombatState.Active ? Mathf.Lerp(windEnd, activeEnd, p)
-          : s == CombatState.Recovery ? Mathf.Lerp(activeEnd, end, p) : end;
+        // The first active tick can immediately enter hit stop. Freeze on the crossing,
+        // measured at the tip of each R11 take, instead of freezing at the top of the lift.
+        static readonly float[] crossing = { .38f, .355f, .35f, .425f };
+        static float AttackTime(CombatState state, float p, int cut, float liftEnd, float sweepEnd, float end)
+        {
+            bool heavy = cut < 0;
+            float contact = Mathf.Lerp(liftEnd, sweepEnd, heavy ? .535f : crossing[cut]);
+            if (state == CombatState.Windup)
+            {
+                float release = ReleasePoint(cut);
+                if (p < release)
+                {
+                    float rise = p / release;
+                    return liftEnd * Mathf.SmoothStep(0,1,rise);
+                }
+                float arc = Mathf.InverseLerp(release, 1, p);
+                return Mathf.Lerp(liftEnd, contact, arc*arc*(2-arc));
+            }
+            if (state == CombatState.Active)
+                return Mathf.Lerp(contact, sweepEnd, p*(1.39f-.39f*p));
+            // A fast follow-through bleeds into a slower return to guard.
+            return Mathf.Lerp(sweepEnd, end, p + .13f*p*(1-p)*(1-2*p));
+        }
+
+        // The edge arrives before a full flinch or stagger can play. Let the chest
+        // yield first and the head trail it, including while combat is in hit stop.
+        void FollowImpact()
+        {
+            if (!kSpine3 || contactAge >= .47f) return;
+            Vector3 right = interp.right;
+            if (!hitPendingBlocked)
+            {
+                YieldTorso(right);
+                return;
+            }
+            float span = .187f;
+            float stop = Pulse(contactAge/span,.19f);
+            float settle = Pulse((contactAge-span*.48f)/(.47f-span*.48f),.42f);
+            float spring = stop-.22f*settle;
+            float tilt = .32f;
+            float yaw = 12.2f*strikeSide + 4.3f*recoilDir.x;
+            kSpine3.rotation = Quaternion.AngleAxis(tilt*spring*yaw,interp.up)
+                * Quaternion.AngleAxis(tilt*spring*(7.4f*recoilDir.z-8.3f*strikeLift),right)
+                * Quaternion.AngleAxis(-tilt*spring*strikeSide*7f,interp.forward) * kSpine3.rotation;
+            if (!neck) return;
+            float delayed = Pulse((contactAge-.024f)/span,.29f);
+            float nod = tilt*(5.1f*stop-(8.5f+strikeLift*4.7f)*delayed+1.63f*settle);
+            neck.rotation = Quaternion.AngleAxis(nod,right)
+                * Quaternion.AngleAxis(tilt*strikeSide*(7.2f*delayed-5.7f*stop),interp.up)*neck.rotation;
+        }
+
+        // An unguarded blow turns the trunk with the cut: waist first, then the chest, and the head whips after them.
+        // The body holds the twist while the blade is stuck (hit stop), then swings back once past the stance and settles.
+        // Everything here is a view pose. Values are (proposed), judged on frames.
+        void YieldTorso(Vector3 right)
+        {
+            float hold = hitHeavy ? .152f : .112f;                      // matches the hit stop of the match loop
+            float reach = 1-Mathf.Exp(-contactAge*46f);
+            float free = Mathf.Max(0,contactAge-hold);
+            float back = Mathf.Exp(-free*8.4f)*Mathf.Cos(free*9.7f)*(1-Range(contactAge,.36f,.47f));
+            float bend = reach*back*strikeForce;
+            float yaw = 22f*strikeSide+6f*recoilDir.x;
+            float pitch = 12f*recoilDir.z-14f*strikeLift;
+            float roll = -15f*strikeSide;
+            var lower = Quaternion.AngleAxis(.38f*bend*yaw,interp.up)*Quaternion.AngleAxis(.46f*bend*pitch,right)
+                * Quaternion.AngleAxis(.4f*bend*roll,interp.forward);
+            if (kHips) kHips.rotation = lower*kHips.rotation;
+            kSpine3.rotation = Quaternion.AngleAxis(.62f*bend*yaw,interp.up)*Quaternion.AngleAxis(.54f*bend*pitch,right)
+                * Quaternion.AngleAxis(.6f*bend*roll,interp.forward)*kSpine3.rotation;
+            if (!neck) return;
+            // The skull lags behind the shoulders for a few frames, then overshoots them.
+            float late = Mathf.Max(0,contactAge-.043f);
+            float whip = (1-Mathf.Exp(-late*31f))*Mathf.Exp(-late*7.3f)*(1-Range(contactAge,.36f,.47f))*strikeForce;
+            float lag = reach*Mathf.Exp(-contactAge*19f)*strikeForce;
+            neck.rotation = Quaternion.AngleAxis(15f*whip*strikeSide-13f*lag*strikeSide,interp.up)
+                * Quaternion.AngleAxis(-(7f+9f*strikeLift)*whip+6f*lag,right)
+                * Quaternion.AngleAxis(-8f*whip*strikeSide,interp.forward)*neck.rotation;
+        }
+
+        // During hit stop the struck body shivers along the cut and dies away. The feet keep their contacts because
+        // the legs are solved after this offset.
+        Vector3 Shiver()
+        {
+            float hold = hitHeavy ? .16f : .12f;
+            if (hitPendingBlocked || contactAge >= hold) return Vector3.zero;
+            float fade = 1-contactAge/hold;
+            float wave = Mathf.Sin(contactAge*2*Mathf.PI*27f)*.0145f*strikeForce*fade;
+            return new Vector3(strikeSide,.25f*strikeLift,0)*wave + recoilDir*(.4f*wave);
+        }
+
+        static void RestEdge(Transform pivot, Vector3 tip, float floor, float weight)
+        {
+            Vector3 edge = tip-pivot.position;
+            float y = Mathf.Lerp(Mathf.Max(tip.y,floor),floor,weight)-pivot.position.y;
+            if (Mathf.Abs(y-edge.y)<.0001f || Mathf.Abs(y)>=edge.magnitude) return;
+            var across = new Vector3(edge.x,0,edge.z).normalized;
+            if (across == Vector3.zero) return;
+            var aim = across*Mathf.Sqrt(edge.sqrMagnitude-y*y)+Vector3.up*y;
+            pivot.rotation = Quaternion.FromToRotation(edge,aim)*pivot.rotation;
+        }
+
+        // Death was authored without the hip roll or the shoulder plates. Keep
+        // the captured knee/ankle trajectory while shifting the spine onto the kit.
+        void LandOnKit(float floor)
+        {
+            float authored = kBodyBone.position.y - floor;
+            float prone = Range(deadTime,.86f,1.08f);
+            float cushion = Window(deadTime,.845f,.94f,.96f,1.12f);
+            // The rolled coat takes the first load before the shoulders settle.
+            float roll = Window(deadTime,.43f,.49f,.635f,.745f);
+            float lift = Mathf.Max(0, .345f+.009f*roll+.017f*cushion-.02f*prone-authored);
+            Vector3 leftGoal = left.Support(kFootL,floor);
+            Vector3 rightGoal = right.Support(kFootR,floor);
+            kBodyBone.position += Vector3.up*lift;
+            // Preserve the skull's settling arc. Let the back arch over the bag.
+            if (lift > 0 && kHips && kHead)
+            {
+                var span = kHead.position-kHips.position;
+                float drop = Mathf.Min(lift*.82f,Mathf.Max(0,kHead.position.y-floor-.311f-.012f*roll));
+                var aim = span - Vector3.up*drop;
+                Quaternion q = Quaternion.FromToRotation(span,aim);
+                kHips.rotation = Quaternion.RotateTowards(Quaternion.identity,q,17)*kHips.rotation;
+            }
+            left.Place(kFootL, leftGoal, interp.forward);
+            right.Place(kFootR, rightGoal, interp.forward);
+            if (scabbard) RestEdge(scabbard,scabbard.TransformPoint(scabbardEnd),floor+.035f,0);
+            if (gripBound && SwordTip && lift > 0)
+            {
+                // The final pose opens the left hand. Brace the right wrist and
+                // keep the edge resting against the floor during the recoil.
+                Vector3 hand = gripR.position;
+                hand.y = Mathf.Lerp(hand.y,Mathf.Max(floor+.135f,hand.y-lift*.53f),prone);
+                BendArm(gripR,Reach(gripR,hand),gripR.rotation);
+                RestEdge(gripR,SwordTip.position,floor+.028f,Range(deadTime,1,1.31f));
+            }
+        }
+
+        float finishAge, resistanceAge=1;
+        Vector3 fallOrigin;
+        bool turnedAside;
+        void OnStrike(Fighter victim, float damage, bool blocked)
+        {
+            if (!MatchManager.Seeking) { turnedAside = blocked; hadContact = true; resistanceAge=0; }
+        }
 
         void UpdateKnight(CombatState s, float p, float dt, float t, bool won)
         {
-            Vector3 lv = interp.InverseTransformDirection(f.Velocity); lv.y = 0f;
+            // The match step stops at a KO. Complete only the visible arc and
+            // settle back into the two-handed stance on the render clock.
+            if ((s!=CombatState.Active && s!=CombatState.Recovery) || MatchManager.Seeking)
+            {
+                hadContact=false;
+                resistanceAge=1;
+            }
+            else resistanceAge+=dt;
+            if (!won && !f.IsDead) p=BladeClock(s,p);
+            finishAge = won ? finishAge+dt : 0;
+            if (won && s == CombatState.Active)
+            {
+                if (finishAge < .183f) p = Mathf.InverseLerp(.067f,.183f,finishAge);
+                else if (finishAge < .73f) { s = CombatState.Recovery; p = Mathf.InverseLerp(.183f,.73f,finishAge); }
+                else s = CombatState.Idle;
+            }
+            else if (won && s != CombatState.Idle) s = CombatState.Idle;
+            if (f.IsDead) s = CombatState.Idle;
+            if (s != CombatState.Active && s != CombatState.Recovery || MatchManager.Seeking) turnedAside = false;
+            Vector3 lv = won ? Vector3.zero : interp.InverseTransformDirection(f.Velocity); lv.y = 0f;
             float speed = lv.magnitude;
             bool dead = f.IsDead, dodge = s == CombatState.Dodging, attack = s == CombatState.Windup || s == CombatState.Active || s == CombatState.Recovery;
             bool heavy = f.AttackIsHeavy && attack;
@@ -460,6 +670,7 @@ namespace ArenaRL
 
             // ---- locomotion: walk below about 1.6 m/s, run above about 3 m/s (thresholds proposed); playback speed follows
             // the measured stride, and the legs turn toward the direction of travel (backwards = the cycle in reverse) ----
+            if (dead && deadTime <= 0 && kBodyBone) fallOrigin = interp.InverseTransformPoint(kBodyBone.position);
             deadTime = dead ? deadTime + dt : 0f;
             stepW = Mathf.MoveTowards(stepW, dodge ? 1f : 0f, dt * (dodge ? 25f : 6f));
             float rollW = stepW;                                        // the quickstep takes the base layer like the old roll did
@@ -490,13 +701,13 @@ namespace ArenaRL
             float legTarget = moving ? Mathf.Clamp(backward ? Mathf.DeltaAngle(0f, ang - 180f) : ang, -80f, 80f) * loco : 0f;
             legYaw = Mathf.LerpAngle(legYaw, legTarget, k);
             float cycle = Mathf.Max(0.1f, Mathf.Lerp(walkCycleMeters, runCycleMeters, runMix));
-            AdvanceFeet(dt, lv, moving, backward, cycle, dodge, dead || won);
+            AdvanceFeet(dt, lv, moving, backward, cycle, dodge, dead);
             float run = loco * runMix * (1f - rollW), walk = loco * (1f - runMix) * (1f - rollW);
-            float jump = won ? 1f : 0f, death = dead ? 1f : 0f;
-            float idle = Mathf.Max(0f, 1f - run - walk - rollW - jump - death);
-            if (dead) { idle = run = walk = 0f; }
+            float death = dead ? Range(deadTime,0,.174f) : 0f;
+            float idle = Mathf.Max(0f, 1f - run - walk - rollW - death);
+            if (dead) { idle = 1f - death; run = walk = 0f; }
             baseMix.SetInputWeight(0, idle); baseMix.SetInputWeight(1, run); baseMix.SetInputWeight(2, dead ? 0f : rollW);
-            baseMix.SetInputWeight(3, death); baseMix.SetInputWeight(4, dead ? 0f : jump); baseMix.SetInputWeight(5, walk);
+            baseMix.SetInputWeight(3, death); baseMix.SetInputWeight(4, walk);
 
             pIdle.SetTime(Mathf.Repeat(t, Len(pIdle)));
             pRun.SetTime(gaitPhase * Len(pRun));
@@ -512,28 +723,46 @@ namespace ArenaRL
             stepMix.SetInputWeight(3, Mathf.Max(0f, stepDir.x) / sum);
             stepTime = dodge ? Mathf.Lerp(0f, stepDodgeEnd, p) : Mathf.Min(stepTime + dt, stepEnd);
             for (int i = 0; i < 4; i++) pStep[i].SetTime(stepTime);
-            pDeath.SetTime(Mathf.Min(deadTime * 1.2f, Len(pDeath)));
-            pJump.SetTime(Mathf.Repeat(t, Len(pJump)));
+            // Compress the upright pause before the knees buckle. Keep the
+            // authored speed for the rapid descent, landing and rebound.
+            float fallTime = deadTime * 1.2f + .41f * Range(deadTime,.05f,.68f);
+            pDeath.SetTime(Mathf.Min(fallTime, Len(pDeath)));
 
-            // ---- upper body: two-handed hold under everything except death and the victory jump (it stays on in the
+            // ---- upper body: two-handed hold under everything except the fall (it stays on in the
             // quickstep, so the sword stays ready); combo, heavy, block and stagger on top. Weights ease in over about
             // 0.06 s instead of popping. ----
             bool block = s == CombatState.Blocking && !dead;
-            holdW = Mathf.MoveTowards(holdW, dead || won ? 0f : 1f, dt * (stun ? 25f : 8f));
+            holdW = Mathf.MoveTowards(holdW, dead ? 0f : 1f, dt * (stun ? 25f : 8f));
             layers.SetInputWeight(1, holdW);
             CarryTime(dt, t, walk, run, rollW, moving, dead || won || stun || stagger);
             // Combo (D-026): the clip of the current step. Each clip starts and ends in the hold pose, so switching steps
             // between attacks does not pop.
             bool light = attack && !f.AttackIsHeavy && !dead;
             if (light) comboShown = Mathf.Clamp(f.ComboStep, 0, 3);
+            PlanCut(s,p,heavy,dt);
             float wsum = 0f;
             for (int i = 0; i < 4; i++) { comboW[i] = Mathf.MoveTowards(comboW[i], i == comboShown ? 1f : 0f, dt * 12f); wsum += comboW[i]; }
             for (int i = 0; i < 4; i++) comboMix.SetInputWeight(i, comboW[i] / Mathf.Max(1e-4f, wsum));
-            if (light) pCombo[comboShown].SetTime(AttackTime(s, p, p, comboWindEnd[comboShown], comboActiveEnd[comboShown], comboEnd[comboShown]));
+            if (light)
+            {
+                float lift = comboWindEnd[comboShown], sweep = comboActiveEnd[comboShown];
+                float sample = AttackTime(s,p,comboShown,lift,sweep,comboEnd[comboShown]);
+                if (turnedAside)
+                {
+                    // Stop on the crossed blades. Rebound a few degrees along the
+                    // same arc, then dissolve into guard without cutting through it.
+                    float spring = s == CombatState.Active ? .032f*Pulse(p,.21f)-.13f*Range(p,.24f,1)
+                        : -.13f-.026f*Pulse(p,.23f);
+                    sample = Mathf.Lerp(lift,sweep,crossing[comboShown]+spring);
+                }
+                pCombo[comboShown].SetTime(sample);
+            }
             attackW = Mathf.MoveTowards(attackW, light ? 1f : 0f, dt * (light ? 16f : stun ? 30f : attackFadeOut));
-            layers.SetInputWeight(2, attackW);
+            float release = turnedAside && s == CombatState.Recovery ? 1-Range(p,0,.78f) : 1;
+            layers.SetInputWeight(2, attackW*release);
+            if (turnedAside && s == CombatState.Recovery) attackW = Mathf.Min(attackW,release);
             // Heavy wind-up: the sword goes up fast and is held there (ease-out), so the long wind-up reads as "charging".
-            if (heavy) pHeavy.SetTime(AttackTime(s, p, Mathf.Sin(p * Mathf.PI * 0.5f), heavyWindEnd, heavyActiveEnd, heavyEnd));
+            if (heavy) pHeavy.SetTime(AttackTime(s, p, -1, heavyWindEnd, heavyActiveEnd, heavyEnd));
             heavyW = Mathf.MoveTowards(heavyW, heavy && !dead ? 1f : 0f, dt * (heavy && !dead ? 16f : stun ? 30f : attackFadeOut));
             layers.SetInputWeight(3, heavyW);
             guardTime = block ? guardTime + dt : 0f;
@@ -557,6 +786,7 @@ namespace ArenaRL
             if (stagger) pStagger.SetTime(p * Len(pStagger));
             layers.SetInputWeight(5, staggerW);
             graph.Evaluate(0f);
+            if (scabbard) scabbard.localRotation = scabbardRest;
 
             // ---- samurai: put the upper body back on the idle pelvis it was baked for (only while the hold layer is on) ----
             if (upperFollowsRefPelvis && kBodyBone != null && kHips != null && holdW > 0f)
@@ -578,26 +808,47 @@ namespace ArenaRL
             // No changes to the Fighter transform or root motion.
             root.localPosition = Vector3.down;
             root.localRotation = Quaternion.identity;
-            if (!dead && !won && kBodyBone != null && kFootL != null && kFootR != null)
+            if (!dead && kBodyBone != null && kFootL != null && kFootR != null)
             {
                 Gesture(s, p, heavy, !moving && !dodge && pivotFoot == 0 && stopTime > .26f);
                 float impact = stun ? Pulse(p, .19f) : 0f;
                 float broken = stagger ? Pulse(p, .21f) : 0f;
-                float drive = attack ? (s == CombatState.Active ? Mathf.SmoothStep(-.3f, 1f, p)
-                    : s == CombatState.Windup ? -.3f * Mathf.SmoothStep(0, 1, p) : 1f - Mathf.SmoothStep(0, 1, p)) : 0;
-                float push = drive * (heavy ? .181f : .081f);
+                // The hips start the cut. The wrists arrive later and carry through the target.
+                float coil = s == CombatState.Windup ? Window(p,0,.42f,.49f,.88f) : 0f;
+                float drive = !attack ? 0f : s == CombatState.Windup ? -.51f*coil + .81f*Range(p,.46f,1)
+                    : s == CombatState.Active ? .81f+.19f*Range(p,0,.63f) : 1-Range(p,.065f,.91f);
+                float push = drive * (heavy ? .257f : comboShown==3 ? .221f : .174f);
                 float load = moving ? Window(travelAge,0,.052f,.06f,.19f) : 0;
-                float sink = .029f * load + .033f * blockW + .052f * absorb + .07f * impact + .115f * broken
-                    + .091f * settle + Mathf.Abs(push) * .48f + .021f * strideBlend;
+                float blow = stun ? strikeForce : 1;
+                float sink = .029f * load + .033f * blockW + .052f * absorb + .081f * blow * impact + .115f * broken
+                    + .091f * settle + Mathf.Abs(push) * .48f + .021f * strideBlend + coil*(heavy ? .055f : .023f);
                 var shift = brakeDirection * (.071f * settle) + Vector3.forward * (push - .058f * absorb
-                    - .077f * impact - .121f * broken) + recoilDir * (.039f * recoil);
+                    - .077f * impact - .121f * broken) + recoilDir * (.039f * recoil + .058f * blow * impact) + Shiver();
                 shift += WeightShift(t,loco,runMix,rollW,settle,drive,heavy);
+                if (attack)
+                {
+                    var line=Quaternion.AngleAxis(cutBearing,Vector3.up)*Vector3.forward;
+                    shift+=(line-Vector3.forward)*push+line*(.85f*reachBias*Mathf.Max(0,drive));
+                }
+                // The planted shoulder loads along the same line as the grip.
+                // A guard pushes the body back.
+                float press=Pulse(resistanceAge/(turnedAside ? .13f : heavy ? .21f : .163f),.38f);
+                shift+=Quaternion.AngleAxis(cutBearing,Vector3.up)*Vector3.forward
+                    *(press*(turnedAside ? -.035f : heavy ? .056f : .034f));
+                sink+=press*(heavy ? .036f : .019f);
+                float give = Pulse(contactAge/.385f,.27f) * (hitPendingBlocked ? .21f : 1.12f*strikeForce);
+                shift.x += .096f*SweepSide+(hitPendingBlocked ? .084f : .108f)*give*strikeSide;
+                sink -= .069f*give*strikeLift;
+                sink += cutWeight*(strokeIndex==2 ? .073f : heavy ? .046f : .022f);
                 shift.x += (firstSupportLeft ? -.034f : .034f) * load + .042f * broken;
                 shift.z += -.035f * broken + .022f * strikeFoot.z;
                 // A short check step stays upright. After a sprint or dodge, the hips
                 // brake before the shoulder line catches up and then rolls back.
                 float weight = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.33f,.91f,stopPower));
                 float brace = weight * Pulse(stopTime/.53f,.305f);
+                // The hips keep braking during a cut, but the torso has already
+                // committed to the sword. Do not pitch its first contact into the dirt.
+                float torsoBrake = attack ? (s == CombatState.Windup ? 1-.86f*Range(p,.04f,.61f) : .14f) : 1f;
                 float returnArc = weight * Pulse((stopTime-.33f)/.285f,.47f);
                 float dive = dodge ? Mathf.SmoothStep(0,1,p*2.65f) : 1-Mathf.SmoothStep(0,1,stopTime/.235f);
                 dive *= dodge || stopPower>.98f ? 1 : 0;
@@ -626,6 +877,7 @@ namespace ArenaRL
                 left.Target(this, kFootL, floor, moving, dodge, gaitPhase, cycle, heading);
                 right.Target(this, kFootR, floor, moving, dodge, Mathf.Repeat(gaitPhase + .5f, 1f), cycle, heading);
                 kBodyBone.position += interp.TransformDirection(shift) - Vector3.up * sink;
+                TurnPelvis();
                 float bodyY = StabilizeHeight(kBodyBone.position.y,floor,moving,dodge);
                 kBodyBone.position += Vector3.up * (bodyY - kBodyBone.position.y);
                 float drop = Mathf.Max(left.NeedDrop(kFootL), right.NeedDrop(kFootR));
@@ -636,53 +888,81 @@ namespace ArenaRL
                 if (kHips != null)
                 {
                     var axis = interp.right * direction.z - interp.forward * direction.x;
-                    float bend = 6f * settle + 25f * brace + 17f * dive - 3.7f * returnArc;
+                    float bend = (6f * settle + 25f * brace - 3.7f * returnArc)*torsoBrake + 17f*dive;
                     // Rearward evasions use a shorter back arch. Keep the gaze on the arena.
                     if (direction.z < -.1f) bend *= .49f;
-                    kHips.rotation = Quaternion.AngleAxis(bend, axis)
+                    float side = strikes[strokeIndex].side;
+                    float follow = s == CombatState.Recovery ? Pulse(p/.68f,.25f) : 0;
+                    float twist = side*((heavy ? 7 : 5)*coil - 4*follow) + give*strikeSide*6;
+                    float breath = Mathf.Sin(expressionAge*1.45f-2f)*(1-loco)*(attack || dodge || stun || stagger ? 0 : 1);
+                    float strike = s == CombatState.Windup ? Range(p,.46f,.99f)
+                        : s == CombatState.Active ? 1-Range(p,.05f,.93f) : 0;
+                    float liftCut = heavy ? 2.5f : comboShown==0 ? 7f : comboShown==1 ? 5f : comboShown==2 ? 3f : 2f;
+                    kHips.rotation = Quaternion.AngleAxis(twist,interp.up)
+                        * Quaternion.AngleAxis(-1.25f*breath - 3.3f*coil + 3*follow - liftCut*strike,interp.right)
+                        * Quaternion.AngleAxis(bend, axis)
                         * Quaternion.AngleAxis(19f * push - 4f * broken + 9.5f * runMix * loco, interp.right)
                             * Quaternion.AngleAxis(-5.5f * pivot, interp.up) * kHips.rotation;
                 }
                 left.Solve(kFootL, interp.forward);
                 right.Solve(kFootR, interp.forward);
+                CoilTrunk();
                 if (neck && !stagger && !stun)
-                    neck.rotation = Quaternion.AngleAxis(-10f*dive-14f*brace-4f*runMix*loco, interp.right) * neck.rotation;
+                    neck.rotation = Quaternion.AngleAxis(-10f*dive-14f*brace*torsoBrake-4f*runMix*loco
+                        + (attack ? 7f*drive : 0), interp.right) * neck.rotation;
                 Gaze(stagger || stun ? 0 : attack ? .34f : dodge ? .72f : .54f, dt);
-                KeepGrip();
+                FollowImpact();
+                GuideKatana();
+                SaveWrist();
                 Fabric(dt, lv, drive, broken, recoil);
             }
-            else left.locked = right.locked = false;
+            else
+            {
+                left.locked = right.locked = false;
+                if (dead && kBodyBone)
+                {
+                    kBodyBone.position = Vector3.Lerp(interp.TransformPoint(fallOrigin),kBodyBone.position,Range(deadTime,0,.26f));
+                    float buckle = Window(deadTime,0,.105f,.145f,.42f);
+                    kBodyBone.position += interp.TransformDirection(.062f*recoilDir+.031f*Vector3.down)*buckle;
+                    FollowImpact();
+                    if (kFootL && kFootR && loose != null) LandOnKit(interp.position.y-1);
+                }
+            }
             Expression(dt, dead, attack || block, stun || stagger, p);
             left.Stamp(kFootL, interp.position.y - 1);
             right.Stamp(kFootR, interp.position.y - 1);
             CastBodyShade(interp.position.y - 1);
 
             // Colours: armour in team colour; glow builds in wind-up; darker in recovery. In active only the sword and the
-            // slash glow, so the attacker keeps its team colour (review item 6). The hit flash whitens the victim's armour
-            // only; skin and boots keep their colours, so the two fighters do not both turn pale at the moment of a hit.
+            // slash glow, so the attacker keeps its team colour (review item 6).
             // The gi uses giColor (a cloth colour); the effects keep the brighter teamColor.
             Color gi = giColor.a > 0f ? giColor : teamColor;
             Color team = gi, glow = Color.black;
             Color teamLight = Color.Lerp(teamColor, Color.white, 0.4f);
-            if (dead) team = DeadColor;
+            if (dead) team = Color.Lerp(gi,Color.Lerp(gi,DeadColor,.54f),Range(deadTime,.19f,1.1f));
             else if (s == CombatState.Windup) glow = WindupGlow(teamLight, p);
-            else if (s == CombatState.Recovery) team = Color.Lerp(gi * 0.45f, gi, p);
+            else if (s == CombatState.Recovery) team = Color.Lerp(gi * 0.74f, gi, p);
             bool flash = t < flashUntil;
-            // Hit-stun cue (D-039): a thick white outline and a strong white rim, pulsing twice, for the whole stun. The
-            // stagger does not use it, so "can't act for a moment" and "guard broken" read differently.
+            // Preserve the two pulses during stun. The warm edge now follows the local hit.
             float cue = !stun ? 0f : (p < 0.8f ? 1f : (1f - p) / 0.2f) * (0.75f + 0.25f * Mathf.Cos(p * Mathf.PI * 4f));
             if (kOutlineMat != null && cue > 0f)
             {
-                kOutlineMat.SetColor(IdOutlineColor, Color.white);
-                kOutlineMat.SetFloat(IdOutlineWidth, 2.3f * cue);
-                kOutlineMat.SetFloat(IdRimStrength, 0.54f * cue);
+                kOutlineMat.SetVector(ContactWS,interp.TransformPoint(localContact));
+                kOutlineMat.SetColor(IdOutlineColor, new Color(.69f,.434f,.23f)*cue);
+                kOutlineMat.SetFloat(IdOutlineWidth, 1.31f * cue);
+                kOutlineMat.SetFloat(IdRimStrength, .47f * cue);
             }
             for (int i = 0; i < kMats.Length; i++)
             {
                 bool armor = kIsArmor[i];
                 Color c = armor ? team * kArmorShade[i] : kBaseColors[i];
                 Color e = armor ? glow : Color.black;
-                if (flash && armor) { c = Color.Lerp(c, Color.white, 0.6f); e = Color.white * 0.35f; }
+                if (flash && armor)
+                {
+                    float heat = Range(flashUntil-t,0,.115f);
+                    c = Color.Lerp(c, new Color(1,.82f,.56f), .05f*heat);
+                    e = new Color(1,.62f,.34f)*(.31f*heat);
+                }
                 c.a = 1f;
                 kMats[i].SetColor(IdBaseColor, c);
                 kMats[i].SetColor(IdEmission, e);
@@ -699,12 +979,13 @@ namespace ArenaRL
 
             if (trail != null) trail.emitting = s == CombatState.Active || (s == CombatState.Windup && p > 0.85f);
             bool visible = !dodgeFlicker || !dodge || Mathf.Repeat(t * 15f, 1f) < 0.6f;
-            foreach (var r in all) if (r != slashR) r.enabled = visible;
+            foreach (var r in all) if (r != slashR && r != wrists) r.enabled = visible;
             if (kOutlineR != null) kOutlineR.enabled = visible && cue > 0f;
             if (slashR != null)
             {
-                float tilt = f.AttackIsHeavy ? 90f : ComboSlashTilt[comboShown];     // heavy: straight down (overhead cut)
-                bool on = !dead && !float.IsNaN(tilt) && (s == CombatState.Active || (s == CombatState.Recovery && p < 0.5f));
+                var cut = strikes[strokeIndex];
+                float tilt = cut.side>0 ? cut.slope : 180-cut.slope;
+                bool on = !dead && (s == CombatState.Active || (s == CombatState.Recovery && p < 0.5f));
                 slashR.enabled = on;
                 if (on)
                 {
@@ -714,15 +995,23 @@ namespace ArenaRL
             }
             if (smear != null)
             {
-                smear.emitting = !dead && (s == CombatState.Active || (s == CombatState.Windup && p > 0.85f));
-                smear.bodyColor = Color.Lerp(teamColor, Color.white, 0.35f);
-                smear.coreColor = new Color(1f, 0.97f, 0.9f);
+                smear.emitting = !dead && (s == CombatState.Active || (s == CombatState.Windup && p > ReleasePoint(heavy ? -1 : comboShown))
+                    || (s == CombatState.Recovery && !turnedAside && p < .22f));
+                smear.resisted = hadContact && s == CombatState.Active && p <= .001f && contactClock>0;
+                bool finisher = !heavy && comboShown==3;
+                smear.life = heavy ? .225f : finisher ? .205f : .176f;
+                smear.coreLife = heavy ? .124f : finisher ? .112f : .094f;
+                smear.bodyColor = heavy ? new Color(1,.73f,.46f) : Color.Lerp(teamColor, Color.white, .72f);
+                smear.coreColor = heavy ? new Color(1,.7f,.36f) : new Color(.86f,.94f,1);
             }
             springs?.Step(dt);
+            LooseMotion(dt);
+            FitSleeves();
         }
 
         void OnDestroy()
         {
+            if (f) f.HitLanded -= OnStrike;
             UnhookOpponent();
             if (contactMesh != null) Destroy(contactMesh);
             if (graph.IsValid()) graph.Destroy();

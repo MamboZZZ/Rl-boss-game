@@ -1,11 +1,11 @@
-/* ArenaRL UI (D-017): flat, dark, rounded. Accent = gold; teams = blue / red. */
+/* ArenaRL, brass trim and team dyes */
 
 .layer { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .overlay { background-color: rgba(8, 10, 14, 0.55); align-items: center; justify-content: center; }
-.menu-overlay { background-color: rgba(8, 10, 14, 0.12); align-items: flex-start; justify-content: center; padding-left: 90px; }
+.menu-overlay { background-color: rgba(8, 10, 14, 0.045); align-items: flex-start; justify-content: center; padding-left: 90px; }
 
 .card {
-    background-color: rgba(16, 19, 24, 0.94);
+    background-color: rgba(12, 23, 25, 0.928);
     border-radius: 3px;
     border-width: 1px;
     border-color: rgba(206, 176, 121, 0.28);
@@ -15,13 +15,16 @@
 .menu-overlay > .card { border-top-width: 3px; border-top-color: rgb(201, 165, 102); }
 .card.small { width: 420px; align-items: stretch; }
 
+.crest-row { flex-direction: row; align-items: center; }
+.crest { width: 57px; height: 57px; margin-right: 15px; }
 .title { font-size: 52px; -unity-font-style: bold; color: rgb(243, 237, 226); letter-spacing: 8px; }
 .subtitle { font-size: 15px; letter-spacing: 3px; color: rgb(208, 171, 108); margin-bottom: 10px; white-space: normal; }
 .card-title { font-size: 30px; -unity-font-style: bold; color: rgb(243, 237, 226); letter-spacing: 4px; margin-bottom: 10px; -unity-text-align: middle-center; }
 .card-sub { font-size: 16px; color: rgb(201, 206, 216); margin-bottom: 16px; -unity-text-align: middle-center; white-space: normal; }
 .section { font-size: 12px; color: rgb(184, 177, 160); letter-spacing: 3px; margin-top: 16px; margin-bottom: 6px; -unity-font-style: bold; }
 
-.seg { flex-direction: row; background-color: rgba(255, 255, 255, 0.05); border-radius: 3px; padding: 3px; }
+.seg { flex-direction: row; background-color: rgba(4, 10, 11, 0.53); border-radius: 2px; padding: 3px; }
+.seg-btn, .ghost, .primary { background-image: none; }
 .seg.wrap { flex-wrap: wrap; }
 .seg-btn {
     flex-grow: 1; flex-basis: 0; margin: 0; height: 38px;
@@ -34,8 +37,8 @@
 .seg-btn:hover { background-color: rgba(206, 176, 121, 0.28); }
 .seg-btn.selected { background-color: rgb(208, 171, 108); color: rgb(22, 24, 31); -unity-font-style: bold; }
 .seg-btn:disabled { color: rgb(161, 172, 185); opacity: 1; background-color: rgba(8, 12, 16, 0.25); }
-.seg-btn.blue.selected { background-color: rgb(76, 141, 255); color: white; }
-.seg-btn.red.selected { background-color: rgb(255, 90, 78); color: white; }
+.seg-btn.blue.selected { background-color: rgb(44, 93, 143); color: white; }
+.seg-btn.red.selected { background-color: rgb(156, 63, 52); color: white; }
 
 .primary {
     height: 54px; margin: 24px 0 0 0; border-radius: 3px; border-width: 0;
@@ -55,7 +58,14 @@
 
 /* ---------- HUD ---------- */
 .topbar { position: absolute; left: 0; right: 0; top: 0; flex-direction: row; justify-content: space-between; align-items: flex-start; padding: 22px 30px; }
-.fcard { width: 440px; background-color: rgba(10, 12, 16, 0.5); border-radius: 3px; padding: 10px 14px; }
+.fcard { width: 428px; background-color: rgba(8, 18, 19, 0.64); padding: 9px 16px 13px 16px; }
+.fcard.left { border-left-width: 3px; border-left-color: rgb(109, 182, 239); }
+.fcard.right { border-right-width: 3px; border-right-color: rgb(240, 119, 83); }
+.fighter-line { width: 100%; align-items: center; flex-direction: row; }
+.right .fighter-line { flex-direction: row-reverse; }
+.fighter-line .fbrain { margin-left: 12px; margin-right: 12px; }
+.fighter-line .hptext { flex-grow: 1; -unity-text-align: middle-right; }
+.right .fighter-line .hptext { -unity-text-align: middle-left; }
 .fcard.right { align-items: flex-end; }
 .fname { font-size: 24px; -unity-font-style: bold; color: rgb(245, 232, 204); text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7); }
 .fbrain { font-size: 12px; color: rgb(185, 191, 203); letter-spacing: 3px; -unity-font-style: bold; }
@@ -68,12 +78,13 @@
 .hp-fill { position: absolute; top: 0; bottom: 0; }
 .left .hp-trail, .left .hp-fill { left: 0; }
 .right .hp-trail, .right .hp-fill { right: 0; }
-.hp-fill.blue { background-color: rgb(76, 141, 255); }
-.hp-fill.red { background-color: rgb(255, 90, 78); }
+.hp-mark { position: absolute; width: 2px; top: 0; bottom: 0; background-color: rgba(22, 27, 31, .48); }
+.hp-fill.blue { background-color: rgb(82, 159, 231); }
+.hp-fill.red { background-color: rgb(231, 88, 64); }
 .hptext { font-size: 13px; color: rgb(220, 224, 232); margin-top: 3px; }
 
-.centerbox { align-items: center; background-color: rgba(10, 12, 16, 0.55); border-radius: 3px; border-top-width: 2px; border-top-color: rgb(201, 165, 102); padding: 4px 22px 8px 22px; min-width: 150px; }
-.timer { font-size: 44px; -unity-font-style: bold; color: rgb(248, 239, 217); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
+.centerbox { align-items: center; background-color: rgba(8, 18, 19, 0.67); border-radius: 3px; border-top-width: 2px; border-top-color: rgb(201, 165, 102); padding: 4px 22px 8px 22px; min-width: 150px; }
+.timer { font-size: 39px; -unity-font-style: bold; color: rgb(248, 239, 217); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7); }
 .timer.low { color: rgb(255, 120, 100); }
 .setline { font-size: 12px; color: rgb(185, 191, 203); letter-spacing: 3px; -unity-font-style: bold; }
 .score { font-size: 18px; color: rgb(208, 171, 108); -unity-font-style: bold; margin-top: 2px; }
@@ -116,7 +127,7 @@
 .cdrow.right { flex-direction: row-reverse; }
 .cdbox { width: 130px; margin-right: 10px; }
 .cdrow.right .cdbox { margin-right: 0; margin-left: 10px; }
-.cdlabel { font-size: 10px; color: rgb(150, 157, 172); letter-spacing: 2px; -unity-font-style: bold; }
+.cdlabel { font-size: 11px; color: rgb(213, 211, 192); letter-spacing: 2px; -unity-font-style: bold; }
 .cdbar { height: 6px; background-color: rgba(255, 255, 255, 0.10); border-radius: 3px; overflow: hidden; }
 .cdfill { height: 100%; width: 100%; background-color: rgb(120, 126, 140); }
 .cdfill.ready { background-color: rgb(208, 171, 108); }

@@ -6,14 +6,13 @@ using UnityEngine;
 
 namespace ArenaRL.EditorTools
 {
-    /// Sounds on ArenaEffects, edited in Arena.unity in place (D-021 rule). Recorded CC0 clips (D-033 addendum, sources in
-    /// Art/Audio/Recorded/SOURCES.txt) for every event; the dodge uses the Kenney cloth clips [128] (Art/Audio/LICENSE.txt).
-    /// The wind-up has no sound, only the glint (student, 2026-12-05). The synthesised and other Kenney sets were removed on
-    /// 2026-12-18 (git history). Sound only: ArenaEffects is off in batch mode.
+    /// Recorded sources and field edits are credited beside the clips. The opening
+    /// glint stays silent. Wind noise begins with the actual forward swing.
     public static class SfxSetup
     {
         const string Kenney = "Assets/ArenaRL/Art/Audio";
         const string Rec = "Assets/ArenaRL/Art/Audio/Recorded";
+        const string Field = "Assets/ArenaRL/Art/Audio/Field";
 
         static AudioClip[] Clips(string dir, string prefix)
         {
@@ -50,17 +49,31 @@ namespace ArenaRL.EditorTools
             return Object.FindObjectsByType<ArenaEffects>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         }
 
+        public static void BuildFieldReview()
+        {
+            UseRecordedSounds();
+            RoninImport.BuildRoninReview();
+        }
+
         /// Batch: -executeMethod ArenaRL.EditorTools.SfxSetup.UseRecordedSounds
         [MenuItem("ArenaRL/Sound/Use recorded sounds")]
         public static void UseRecordedSounds()
         {
             Import(Rec);
+            Import(Field);
             var all = Effects(out var scene);
             foreach (var e in all)
             {
-                e.hitClips = Clips(Rec, "hit_"); e.heavyHitClips = Clips(Rec, "heavy_");
-                e.blockClips = Clips(Rec, "clash_"); e.swingClips = Clips(Rec, "swing_");
-                e.stepClips = Clips(Rec, "step_"); e.koClips = Clips(Rec, "ko_");
+                e.hitClips = Clips(Field,"cut_"); e.heavyHitClips = Clips(Field,"cleave_");
+                e.blockClips = Clips(Field,"parry_"); e.swingClips = Clips(Field,"draw_");
+                e.stepClips = Clips(Rec, "step_"); e.koClips = Clips(Field,"fall_");
+                e.breakClips = Clips(Field,"rupture_");
+                e.kitClips = Clips(Field,"tackle_");
+                e.gravelClips = Clips(Field,"gravel_");
+                if (e.hitClips.Length != 4 || e.heavyHitClips.Length != 4 || e.blockClips.Length != 4 ||
+                    e.breakClips.Length != 4 || e.kitClips.Length != 3 || e.gravelClips.Length != 3 ||
+                    e.koClips.Length != 3 || e.swingClips.Length != 3)
+                    throw new System.InvalidOperationException("Incomplete field sound set");
                 e.dodgeClips = Clips(Kenney, "cloth");
                 e.windupClips = new AudioClip[0]; e.windupVolume = 0f; e.windupPitch = 1f;
                 var amb = Clips(Rec, "ambience_");
@@ -68,7 +81,7 @@ namespace ArenaRL.EditorTools
                 EditorUtility.SetDirty(e);
                 Debug.Log($"[ArenaRL] recorded sounds: hit {e.hitClips.Length} | heavy {e.heavyHitClips.Length} | block {e.blockClips.Length} | " +
                           $"swing {e.swingClips.Length} | step {e.stepClips.Length} | ko {e.koClips.Length} | dodge {e.dodgeClips.Length} | " +
-                          $"ambience {(e.ambientLoop != null ? e.ambientLoop.name : "none")}");
+                          $"break {e.breakClips.Length} | kit {e.kitClips.Length} | gravel {e.gravelClips.Length} | ambience {(e.ambientLoop != null ? e.ambientLoop.name : "none")}");
             }
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);

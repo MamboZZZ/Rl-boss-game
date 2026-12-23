@@ -24,7 +24,7 @@ namespace ArenaRL
         public Transform SwordTip { get; private set; }
 
         static readonly Color WindupColor = new Color(1f, 0.85f, 0.1f);
-        static readonly Color ActiveColor = new Color(1f, 0.15f, 0.1f);
+        static readonly Color ActiveColor = new Color(1f, .65f, .29f);
         static readonly Color SteelColor = new Color(0.8f, 0.82f, 0.86f);
         Color bladeRest = SteelColor;        // blade colour at rest: steel, or white if the blade has its own texture (FighterView.Knight)
         static readonly Color BlockShieldColor = new Color(0.6f, 0.85f, 1f);
@@ -41,7 +41,10 @@ namespace ArenaRL
         const int SlashSeg = 28;
         float flashUntil, shieldFlashUntil, recoil;
         Fighter hookedTo;                    // the opponent whose HitLanded event we listen to
-        bool hitPending, hitPendingBlocked;
+        bool hitPending, hitPendingBlocked, hitHeavy;
+        float strikeSide, strikeLift;
+        float strikeForce = 1;               // 1 = an opening cut, more for the last cut of a combo and a heavy (view only, proposed)
+        float contactAge = 1;
         Vector3 recoilDir;
 
         void Awake()
@@ -139,13 +142,18 @@ namespace ArenaRL
             // a heavy that breaks guard, or a hit from outside the block cone, lands on a fighter who is still "Blocking".
             // Blocked: blade flash and a small recoil. Unblocked: body flash and a full recoil away from the attacker.
             HookOpponent();
+            contactAge += dt;
+            if (MatchManager.Seeking) { contactAge = 1; hitPending = false; recoil = 0; }
             if (hitPending)
             {
+                contactAge = .012f;
                 hitPending = false;
                 if (hitPendingBlocked) { absorbTime = 0f; shieldFlashUntil = t + 0.12f; recoil = Mathf.Max(recoil, 0.35f); }
                 else { flashUntil = t + 0.12f; recoil = 1f; }
                 Vector3 away = f.Opponent != null ? transform.InverseTransformDirection(transform.position - f.Opponent.transform.position) : Vector3.back;
                 away.y = 0f; recoilDir = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.back;
+                clothKick = interp.TransformDirection(-recoilDir + .74f*strikeSide*Vector3.right + (.43f+.28f*strikeLift)*Vector3.up)
+                    * (hitPendingBlocked ? 6 : 16*strikeForce);
             }
             recoil = Mathf.MoveTowards(recoil, 0f, dt * 4f);
             UpdateKnight(s, p, dt, t, won);
@@ -155,15 +163,17 @@ namespace ArenaRL
         static readonly Color HeavyColor = new Color(1f, 0.42f, 0.05f);
 
         Color WindupGlow(Color teamLight, float p) => f.AttackIsHeavy
-            ? Color.Lerp(teamLight, HeavyColor, 0.7f) * (0.3f + 1.1f * p)
-            : teamLight * (0.15f + 0.45f * p);
+            ? Color.Lerp(teamLight, HeavyColor, .83f) * (.057f + .38f * p * p)
+            : teamLight * (.035f + .20f * p * p);
 
         void SwordColours(CombatState s, float p, out Color col, out Color glow)
         {
             Color wind = f.AttackIsHeavy ? HeavyColor : WindupColor;
-            col = s == CombatState.Windup ? Color.Lerp(bladeRest, wind, p) : s == CombatState.Active ? ActiveColor : bladeRest;
+            // The blade stays steel. The cue burns along the edge and at the tip (ArenaRL/FoldedSteel), so it still
+            // reads from across the arena without painting the whole sword in one flat colour.
+            col = s == CombatState.Windup ? Color.Lerp(bladeRest, wind, p*.19f) : s == CombatState.Active ? Color.Lerp(bladeRest,ActiveColor,.27f) : bladeRest;
             glow = s == CombatState.Windup ? wind * (f.AttackIsHeavy ? 0.8f + 3.5f * p : 0.3f + 2.2f * p)
-                 : s == CombatState.Active ? ActiveColor * (f.AttackIsHeavy ? 6f : 4f) : Color.black;
+                 : s == CombatState.Active ? ActiveColor * (f.AttackIsHeavy ? 5f : 3.4f) : Color.black;
         }
 
         /// Listen to the opponent's HitLanded. Opponent is set by the MatchManager after Awake, so this is done lazily.
@@ -181,6 +191,11 @@ namespace ArenaRL
             if (target != f || MatchManager.Seeking) return;
             hitPending = true;
             hitPendingBlocked = blocked;
+            hitHeavy = hookedTo && hookedTo.AttackIsHeavy;
+            strikeForce = hitHeavy ? 1.55f : hookedTo && hookedTo.ComboStep==3 ? 1.3f : 1;
+            var through = hookedTo ? transform.InverseTransformDirection(CuttingDirection(hookedTo)) : Vector3.right;
+            strikeSide = through.x;
+            strikeLift = through.y;
         }
 
         void UnhookOpponent()

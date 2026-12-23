@@ -6,14 +6,14 @@ using UnityEngine;
 
 namespace ArenaRL.EditorTools
 {
-    /// R11 female ronin, 100 joints and 24 animation clips. One skinned actor, a mounted
+    /// R12 female ronin, 100 joints and 24 animation clips. One rig with a first-person wrist mesh, a mounted
     /// katana and a saya. Retain R10 surface identifiers for stable material and texture GUIDs.
     /// The blade submesh has a separate UV layout for the hamon and combat state tint.
-    /// Rebuild the FBX with ArtSource/Ronin2/tools/r10_build.py --r11.
+    /// Rebuild the FBX with ArtSource/Ronin2/tools/r12_outfit.py.
     public static class RoninImport
     {
         public const string Dir = "Assets/ArenaRL/Art/Ronin";
-        public const string RoninPath = Dir + "/Ronin_r11.fbx";
+        public const string RoninPath = Dir + "/Ronin_r12.fbx";
         public const string MatDir = Dir + "/Materials";
         /// Baked textures go here, named "<material>_BaseColor", "<material>_Normal", "<material>_Mask" (.png, .tga or .jpg).
         public const string TexDir = Dir + "/Textures";
@@ -63,7 +63,11 @@ namespace ArenaRL.EditorTools
         {
             UseRoninInScene();
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(RoninPath);
-            var skin = model.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var skins = model.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            var skin = skins.SingleOrDefault(r => r.name != "WristView");
+            var wrists = skins.SingleOrDefault(r => r.name == "WristView");
+            if (wrists == null || !wrists.sharedMaterial || wrists.sharedMaterial.name != "R8_Craft")
+                throw new System.InvalidOperationException("First-person wrist mesh missing or incorrectly bound");
             var clips = AssetDatabase.LoadAllAssetsAtPath(RoninPath).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview")).ToArray();
             if (skin == null || skin.sharedMaterials.Any(m => m == null || m.shader == null || !m.shader.isSupported) || clips.Length < 20)
                 throw new System.InvalidOperationException("Ronin review has missing assets");
@@ -77,8 +81,8 @@ namespace ArenaRL.EditorTools
             var blade = model.GetComponentsInChildren<MeshRenderer>(true)
                 .SelectMany(r => r.sharedMaterials).FirstOrDefault(m => m && m.name == "R11_Blade");
             if (!blade || blade.shader.name != "ArenaRL/FoldedSteel" || clips.Length != 24 || skin.bones.Length != 100)
-                throw new System.InvalidOperationException("Incorrect R11 model, animation, or blade binding");
-            Debug.Log($"[RoninReview] clips={clips.Length} verts={skin.sharedMesh.vertexCount} bones={skin.bones.Length} surfaces={string.Join(",", skin.sharedMaterials.Select(m => m.name))}");
+                throw new System.InvalidOperationException("Incorrect R12 model, animation, or blade binding");
+            Debug.Log($"[RoninReview] clips={clips.Length} verts={skin.sharedMesh.vertexCount} wrists={wrists.sharedMesh.vertexCount} bones={skin.bones.Length} surfaces={string.Join(",", skin.sharedMaterials.Select(m => m.name))}");
             ArenaBuild.BuildWindows();
         }
 
@@ -215,6 +219,19 @@ namespace ArenaRL.EditorTools
                 {
                     if (SetupLit(m, m.name, TexDir)) textured++;
                 }
+                if (m.name == "R8_Craft" || m.name == "Armor_Brocade" || m.name == "Ronin_Props")
+                {
+                    var kit = AssetDatabase.LoadAssetAtPath<Shader>("Assets/ArenaRL/Art/Shaders/FieldKit.shader");
+                    if (!kit || ShaderUtil.ShaderHasError(kit)) throw new System.InvalidOperationException("Field kit shader unavailable");
+                    m.shader = kit;
+                    bool silk = m.name == "Armor_Brocade";
+                    m.SetFloat("_Cloth", silk ? 1 : 0);
+                    if (silk) m.EnableKeyword("_BROCADE"); else m.DisableKeyword("_BROCADE");
+                    bool lacquer = m.name == "Ronin_Props";
+                    m.SetFloat("_Saya", lacquer ? 1 : 0);
+                    if (lacquer) m.EnableKeyword("_LACQUER"); else m.DisableKeyword("_LACQUER");
+                    EditorUtility.SetDirty(m);
+                }
                 n++;
             }
             Debug.Log($"[ArenaRL] ronin: {n} URP materials in {MatDir}, {textured} with textures from {TexDir}");
@@ -331,7 +348,7 @@ namespace ArenaRL.EditorTools
             try
             {
                 go = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(RoninPath));
-                var smr = go.GetComponentInChildren<SkinnedMeshRenderer>(true);
+                var smr = go.GetComponentsInChildren<SkinnedMeshRenderer>(true).First(r => r.name != "WristView");
                 var mesh = smr.sharedMesh; var bones = smr.bones; var bind = mesh.bindposes; var v = mesh.vertices;
                 float scale = 1.95f / Mathf.Max(0.01f, smr.bounds.size.y);
                 var counts = mesh.GetBonesPerVertex(); var all = mesh.GetAllBoneWeights();
