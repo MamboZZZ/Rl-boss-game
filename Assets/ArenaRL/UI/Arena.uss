@@ -33,7 +33,7 @@
     color: rgb(201, 206, 216); font-size: 15px; -unity-text-align: middle-center;
     transition-duration: 0.12s; transition-property: background-color, color;
 }
-.seg.wrap .seg-btn { flex-basis: 30%; height: 46px; margin: 1px; }
+.seg.wrap .seg-btn { flex-basis: 18%; height: 46px; margin: 1px; padding: 0; }   /* 5 in a row: bosses, then the others */
 .seg-btn:hover { background-color: rgba(206, 176, 121, 0.28); }
 .seg-btn.selected { background-color: rgb(208, 171, 108); color: rgb(22, 24, 31); -unity-font-style: bold; }
 .seg-btn:disabled { color: rgb(161, 172, 185); opacity: 1; background-color: rgba(8, 12, 16, 0.25); }

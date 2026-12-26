@@ -21,8 +21,12 @@ namespace ArenaRL
 
     public static class Brains
     {
+        /// The menu shows five in a row: first the bosses, then the other opponents.
         public static readonly BrainType[] AiList =
-            { BrainType.FSM, BrainType.BT, BrainType.BTWR, BrainType.RLSelfPlay, BrainType.RL50, BrainType.Random };
+        {
+            BrainType.FSM, BrainType.BT, BrainType.BTWR, BrainType.RLSelfPlay, BrainType.RL50,
+            BrainType.Random, BrainType.Rush, BrainType.TurtleCounter, BrainType.HitAndRun, BrainType.DodgeBait
+        };
 
         public static string Label(BrainType t)
         {
@@ -31,6 +35,9 @@ namespace ArenaRL
                 case BrainType.BTWR: return "BT-WR";
                 case BrainType.RLSelfPlay: return "RL (self-play)";
                 case BrainType.RL50: return "RL-[50]";
+                case BrainType.TurtleCounter: return "Turtle-counter";
+                case BrainType.HitAndRun: return "Hit-and-run";
+                case BrainType.DodgeBait: return "Dodge-bait";
                 default: return t.ToString();
             }
         }

@@ -1,6 +1,6 @@
 # RL Boss Game (ArenaRL)
 
-เกมต่อสู้ดาบ 1 ต่อ 1 ใน Unity ของโครงงานวิทยาการคอมพิวเตอร์ 01418499 มหาวิทยาลัยเกษตรศาสตร์ ใช้ทดสอบบอสที่เทรนด้วย self-play PPO (Unity ML-Agents) เทียบกับบอสที่เขียนด้วยมือ ตอนนี้มีบอส FSM, BT, BT-WR (behavior tree ที่สุ่มท่าแบบถ่วงน้ำหนัก) และ Random ส่วนบอส RL ยังไม่ได้เทรน กติกาเป็นเวอร์ชัน v42 และตัวละครเป็นรอบ R12
+เกมต่อสู้ดาบ 1 ต่อ 1 ใน Unity ของโครงงานวิทยาการคอมพิวเตอร์ 01418499 มหาวิทยาลัยเกษตรศาสตร์ ใช้ทดสอบบอสที่เทรนด้วย self-play PPO (Unity ML-Agents) เทียบกับบอสที่เขียนด้วยมือ ตอนนี้มีบอส FSM, BT, BT-WR (behavior tree ที่สุ่มท่าแบบถ่วงน้ำหนัก) และ Random กับผู้เล่นสคริปต์ที่ใช้ท่าเดียวซ้ำๆ 4 แบบ (Rush, Turtle-counter, Hit-and-run, Dodge-bait) ส่วนบอส RL ยังไม่ได้เทรน กติกาเป็นเวอร์ชัน v42 และตัวละครเป็นรอบ R12
 
 ## เปิดเกมบนเครื่องที่มี Windows Player แล้ว
 
@@ -55,7 +55,7 @@
 | โฟลเดอร์ | เนื้อหา |
 |---|---|
 | `Assets/ArenaRL/Scripts/Core` | กติกาเกมและตัวละคร |
-| `Assets/ArenaRL/Scripts/Brains` | บอส FSM, BT, BT-WR, Random และผู้เล่น |
+| `Assets/ArenaRL/Scripts/Brains` | บอส FSM, BT, BT-WR, Random ผู้เล่นสคริปต์ 4 แบบ และผู้เล่น |
 | `Assets/ArenaRL/Scripts/Match` | การจัดแมตช์ บันทึกผล และ replay |
 | `Assets/ArenaRL/Scripts/RL` | ส่วนเชื่อม ML-Agents |
 | `Assets/ArenaRL/Scripts/View`, `Art`, `UI` | ภาพ เสียง กล้อง และเมนู (ใช้ตอนคนเล่นเท่านั้น ไม่มีผลกับผลแมตช์) |

@@ -6,7 +6,8 @@ using UnityEngine;
 
 namespace ArenaRL
 {
-    public enum BrainType { Player, Random, FSM, BT, BTWR, RLSelfPlay, RL50 }
+    /// The scene stores these as numbers, so new ones go at the end. The last four are the scripted players (D-013).
+    public enum BrainType { Player, Random, FSM, BT, BTWR, RLSelfPlay, RL50, Rush, TurtleCounter, HitAndRun, DodgeBait }
 
     /// Runs matches: spawns, steps both fighters in a fixed order, detects the result, logs, restarts.
     /// Ways in:
@@ -191,6 +192,10 @@ namespace ArenaRL
                 case BrainType.FSM: return new FsmBrain(config);
                 case BrainType.BT: return new BtWrBrain(config, w, randomized: false);
                 case BrainType.BTWR: return new BtWrBrain(config, w, randomized: true);
+                case BrainType.Rush: return new RushBrain(config);
+                case BrainType.TurtleCounter: return new TurtleCounterBrain(config);
+                case BrainType.HitAndRun: return new HitAndRunBrain(config);
+                case BrainType.DodgeBait: return new DodgeBaitBrain(config);
                 default:
                     var model = RlBrain.Trained(t);
                     if (model == null)
